@@ -1,24 +1,25 @@
 # Dedicated search APIs
 
 The extension exposes exactly one model-facing tool, `web_search`. In normal
-mode it uses `query` / `urls`; when Parallel is active it switches to Parallel's
-official `objective` / `search_queries` / `urls` schema. Standalone services do
-not need a pi chat model or a luna/haiku/flash model id. No SDK or MCP dependency
+mode it uses `query` / `urls`. Parallel and Octen each have a dedicated schema
+and, when selected, use exclusive routing without fallback. Standalone services
+do not need a pi chat model or a luna/haiku/flash model id. No SDK or MCP dependency
 is required: the adapters use Node's native fetch, existing cancellation,
 timeout, error and fallback helpers.
 
-This release adds **Parallel Search**, which is at the top of the new
-[Artificial Analysis snapshot](https://artificialanalysis.ai/agents/search-api):
-**Parallel advanced objective (83)** ties **Keenable Pro (83)**. Parallel fast
-objective scores 82; Exa auto and Perplexity medium score 80. The no-search
-baseline is **33** and integrated OpenAI Web Search scores **74**. See the
-[21 Nov 2026 screenshot](../assets/search-index.png) and [benchmark methodology](https://artificialanalysis.ai/methodology/search-api).
+In the [4 Dec 2026 Artificial Analysis chart](../assets/search-index.png),
+**Octen Search (premier, dynamic)** ranks first at **86**, followed by Parallel
+(advanced, objective) and Keenable (pro), both shown at **83**. The model-only
+baseline is **33**. See the [live leaderboard](https://artificialanalysis.ai/agents/search-api)
+and [benchmark methodology](https://artificialanalysis.ai/methodology/search-api).
+These are external benchmark results, not a measurement of this extension.
 
 ## Interfaces
 
 | Provider | Search | Fetch | Optional environment fallback |
 |---|---|---|---|
 | Parallel | `POST https://api.parallel.ai/v1/search` | `POST https://api.parallel.ai/v1/extract` | `PARALLEL_API_KEY` |
+| Octen | `POST https://api.octen.ai/search-premier` | `POST https://api.octen.ai/extract` | `OCTEN_API_KEY` |
 | DeepSeek | `POST https://api.deepseek.com/v1/tools/search` | `POST https://api.deepseek.com/v1/tools/fetch` | `DEEPSEEK_API_KEY` |
 | Perplexity | `POST https://api.perplexity.ai/search` | **No** | `PERPLEXITY_API_KEY` |
 | Keenable | `POST https://api.keenable.ai/v1/search` | `GET https://api.keenable.ai/v1/fetch` | `KEENABLE_API_KEY` or explicit public access |
@@ -29,24 +30,26 @@ Successful responses omit known API bookkeeping before reaching the model:
 | Provider | Omitted fields |
 |---|---|
 | Parallel search | `search_id`, `usage`, `warnings`, `session_id`, root `metadata` |
+| Octen search and fetch | Response envelope (`code`, `msg`, `request_id`, `meta`), plus result fields such as favicon, category, status and resolved mode |
 | Keenable search and fetch | `mode` (search request mode) and `usage` (billing, credits and remaining balance) |
 | Perplexity search | `id` (request tracking) |
 | Exa search | `requestId`, `costDollars`, `searchTime`, `warnings`, `resolvedSearchType` |
 
-This filtering is shallow and provider-specific. Result objects, page text,
-source dates, scores, citations, truncation indicators and unknown fields remain
-unchanged. Provider timestamps such as Perplexity `server_time` are retained
-verbatim; Exa `searchTime` is a processing duration and remains omitted.
+Filtering is provider-specific. Most adapters omit known fields at the root
+and retain result objects unchanged. Octen instead selects evidence fields
+from each item without rewriting page text. Provider timestamps such as
+Perplexity `server_time` are retained verbatim; Exa `searchTime` is a processing
+duration and remains omitted.
 Exa `notices` are retained because they explain how results were
 produced; `warnings` are request diagnostics and `resolvedSearchType` is deprecated.
 Exa fetch already returns individual documents rather than the response envelope.
 Native model adapters select search results, answers and source evidence without
-forwarding response-level token usage. HTTP errors retain their diagnostic details
-for normal fallback and troubleshooting.
+forwarding response-level token usage. Most adapters retain bounded, redacted
+HTTP diagnostics for troubleshooting; Octen returns only neutral errors.
 
 ### Parallel: official advanced Search and Extract
 
-Parallel is intentionally the special mode in this extension. Search sends the
+Parallel uses an exclusive mode. Search sends the
 official advanced request:
 
 ```json
@@ -72,13 +75,41 @@ with an optional objective. The model-facing schema changes to
 schema is incompatible with the normal `query` / `urls` contract, Parallel
 becomes the only search/fetch candidate: errors do not fall back to another
 provider, and the provider picker is unavailable. Disable it with
-`/web-search-api parallel` to restore the normal schema and fallback behavior.
+`/web-search-api parallel` to select Octen if ready, or otherwise restore the
+normal schema and fallback behavior.
 
 Create a key at https://platform.parallel.ai and save it through
 `/pi-better-web-search login`, or set `PARALLEL_API_KEY` before starting pi.
 Requests use `X-API-Key`; the adapter matches returned results and errors by URL,
 keeps successful pages, redacts the sent key, and omits root bookkeeping fields
 listed above. No live validation request is made during login.
+
+### Octen: Premier search and URL extraction
+
+Search sends `POST /search-premier` with `{ query, result_type: "dynamic", count: 10 }`.
+It never downgrades to regular search or changes the result mode. `query` is a
+single focused question (up to 500 characters); search can return fewer than
+10 results. Known URLs use `POST /extract` (1–20 URLs, up to 2,048 characters each)
+with the default Markdown output. An optional `extract_query` (up to 500
+characters) goes only to Extract to request focused snippets instead of the full
+page. It requires `urls` and does not start a search; `query` always starts a
+separate search.
+
+The tool keeps search URLs, titles, content, and authors when available. Extract
+keeps page titles, text or highlights; failed URLs do not discard successful
+siblings. Both keep `time_published` and `time_last_crawled` as returned, so the
+model can distinguish publication time from when the page was last crawled.
+The model receives no raw upstream
+error bodies, billing, warnings or request IDs. Route names are available in the
+terminal. See the [Premier reference](https://docs.octen.ai/api-reference/search-premier)
+and [Extract reference](https://docs.octen.ai/api-reference/extract).
+
+Save a key through `/pi-better-web-search login` or set `OCTEN_API_KEY`. Both
+requests use `X-API-Key` sent only to the official HTTPS origin. Octen locks both
+phases to its `query` / `urls` / `extract_query` schema with no fallback when
+selected. If both Octen and Parallel are ready, disable Parallel with
+`/web-search-api parallel` to use Octen. To restore ordinary fallback, disable
+both exclusive APIs.
 
 ### DeepSeek: native Search/Fetch
 
@@ -206,8 +237,8 @@ explicit enable still requires a key. No real key is bundled with this project.
 /pi-better-web-search login
 ```
 
-Choose one of **Parallel, DeepSeek, Exa, Keenable, or Perplexity** from the
-five-provider menu, then type/paste a key into the masked input and press Enter. Esc/Ctrl+C cancels
+Choose one of **Parallel, Octen, DeepSeek, Exa, Keenable, or Perplexity**, then
+type/paste a key into the masked input and press Enter. Esc/Ctrl+C cancels
 without changing files. Saved keys take precedence over environment variables;
 login enables that API and resyncs the tool immediately, without restarting pi
 or switching the conversation model. No billable validation request is sent.
@@ -229,7 +260,7 @@ Windows relying on the user profile's ACLs. Atomic writes and a cross-process
 lock protect replacements; a corrupt file is never overwritten by login.
 Do not commit/share this file or its backups. No OS keychain dependency is used.
 
-`/web-search-api [parallel|deepseek|exa|keenable|perplexity]` remains the enable/disable
+`/web-search-api [parallel|octen|keenable|exa|perplexity|deepseek]` remains the enable/disable
 menu. It shows readiness and **key presence/source only**, never key values:
 
 - **Automatic**: enable if a saved or environment key is present (the default).
@@ -243,26 +274,24 @@ and URL support, without switching the conversation model. If the tool was
 manually deactivated, that choice is respected.
 
 `/web-search-provider [search|fetch]` continues to select a preferred provider
-per phase, including the configured standalone APIs. While Parallel is active,
-the picker reports that routing is locked and cannot change the priority.
-Perplexity is absent from the fetch picker; Keenable, Exa, and Parallel support
-both phases. Auto resets only that phase's preference.
+per phase, including the configured standalone APIs. While Parallel or Octen
+locks routing, the picker cannot change priority. Perplexity does not support
+fetch. Auto resets only the selected phase's preference.
 
 ## Priority and fallback
 
 Search order:
 
-1. Active Parallel, if configured: Parallel is the only candidate and no fallback
-   is attempted because its schema is incompatible with the normal contract.
+1. Ready Parallel, otherwise ready Octen: the selected provider is the only
+   candidate; no fallback is attempted.
 2. Explicit `/web-search-provider search` preference, if usable.
 3. Configured Keenable, Exa, Perplexity, then standalone DeepSeek.
 4. Existing current-provider, success-cache, native-family and sibling routing.
 
-Fetch follows the same policy: active Parallel is exclusive; otherwise Keenable,
-Exa, then standalone DeepSeek precede automatic native routing; Perplexity does
-not support fetch. Both provider pickers remain preferences, not locks, except
-for the active Parallel schema mode. Search and fetch each allow one initial
-attempt and up to six fallback attempts. A successful empty search is valid.
+Fetch follows the same policy: Parallel and Octen are exclusive modes; otherwise
+Keenable, Exa, then standalone DeepSeek precede automatic native routing.
+In normal mode search and fetch each allow one initial attempt and up to six
+fallback attempts. A successful empty search is valid.
 The existing partial-success policy applies across dedicated and native APIs.
 
 There are no hidden HTTP retries. `Retry-After` seconds and HTTP dates defer
@@ -272,8 +301,9 @@ Retry-After for its first request. Automatic model routes remain subject to heal
 cooldowns, but those cooldowns never displace the explicit or standalone priorities.
 If fallback cannot satisfy the requested operation, the agent receives the
 provider's bounded, credential-redacted error body and original `Retry-After`
-header. An active standalone backoff also reports its remaining time. Native
-provider HTTP errors include the header, but the extension does not enforce a
+header, except for Octen, which reports a neutral failure without raw diagnostics.
+An active standalone backoff can report its remaining time. Native provider
+HTTP errors include the header, but the extension does not enforce a
 native-provider backoff or sleep on the agent's behalf.
 A 401 needs a corrected key; a 402 needs
 credits and is not retried in the same attempt; a 429 is rate limiting. A
@@ -289,7 +319,7 @@ credential change does not reuse another credential's Retry-After state.
   "version": 1,
   "search": "perplexity",
   "fetch": "keenable",
-  "apis": { "parallel": true, "perplexity": true, "keenable": true, "exa": true, "deepseek": true, "keenableKeyRequired": true }
+  "apis": { "parallel": false, "octen": true, "perplexity": true, "keenable": true, "exa": true, "deepseek": true, "keenableKeyRequired": true }
 }
 ```
 
@@ -311,9 +341,8 @@ npm run test:live:search-apis -- all
 ```
 
 The opt-in live test sends only a public example query and URL, prints HTTP
-status/response shape, and skips Perplexity/Exa if neither saved nor environment
-keys are available. It tests
-Keenable's public endpoints if no Keenable key is present. It stops a provider
+status/response shape, and skips keyed providers without a saved or environment
+key when run with `all`. It tests Keenable's public endpoints if no Keenable key is present. It stops a provider
 on failure rather than immediately retrying a 429. API calls may consume quota.
 
 Sources: [Perplexity Search](https://docs.perplexity.ai/api-reference/search-post),

@@ -127,7 +127,7 @@ test("the live DeepSeek smoke script cannot spend usage on unrelated configured 
       assert.deepEqual(unexpected, [], "DeepSeek-only smoke test must not call other APIs");
     `], {
       encoding: "utf8", timeout: 15000,
-      env: { ...process.env, DEEPSEEK_API_KEY: oldKey, EXA_API_KEY: oldKey, PERPLEXITY_API_KEY: oldKey, KEENABLE_API_KEY: oldKey },
+      env: { ...process.env, DEEPSEEK_API_KEY: oldKey, EXA_API_KEY: oldKey, PERPLEXITY_API_KEY: oldKey, KEENABLE_API_KEY: oldKey, OCTEN_API_KEY: oldKey },
     });
     assert.equal(child.status, 0, child.stderr || child.stdout);
     assert.match(child.stdout, /PASS: live DeepSeek/);

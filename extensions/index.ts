@@ -3,9 +3,9 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import {
   hasExposedCandidate,
   hasUrlCandidate,
-  isParallelLocked,
   resolveResolutionContext,
 } from "../lib/candidates.ts";
+import type { LockedDedicatedProvider } from "../lib/dedicated-config.ts";
 import { buildWebSearchSchema, buildWebSearchToolDescription, WEB_SEARCH_TOOL_NAME } from "../lib/schema.ts";
 import { runWebSearch } from "../lib/search.ts";
 import { renderWebSearchCall, renderWebSearchResult } from "../lib/render.ts";
@@ -22,21 +22,22 @@ export function createWebSearchToolManager(
   let preferredActive = true;
   let lastAppliedPresence: boolean | undefined;
 
-  const register = (allowUrls: boolean, exposed = false, parallel = false): void => {
+  const register = (allowUrls: boolean, exposed = false, lockedProvider?: LockedDedicatedProvider): void => {
+    const schema = { allowUrls, lockedProvider };
     pi.registerTool({
       name: WEB_SEARCH_TOOL_NAME,
       label: "Web Search",
-      description: buildWebSearchToolDescription({ allowUrls, parallel }),
-      parameters: buildWebSearchSchema({ allowUrls, parallel }),
+      description: buildWebSearchToolDescription(schema),
+      parameters: buildWebSearchSchema(schema),
       exposure: "direct",
       defaultActive: false,
       annotations: { readOnlyHint: true, openWorldHint: true },
       execute: async (_toolCallId, params, signal, onUpdate, ctx) =>
-        runWebSearch(params, ctx, signal, onUpdate),
+        runWebSearch(params, ctx, signal, onUpdate, schema),
       renderCall: renderWebSearchCall,
       renderResult: renderWebSearchResult,
     });
-    lastSignature = `${exposed}|${allowUrls}|${parallel}`;
+    lastSignature = `${exposed}|${allowUrls}|${lockedProvider ?? ""}`;
   };
 
   const sync = (
@@ -46,13 +47,13 @@ export function createWebSearchToolManager(
     const resolution = resolveResolutionContext(ctx, model);
     const expose = hasExposedCandidate(resolution);
     const allowUrls = expose && hasUrlCandidate(resolution);
-    const parallel = expose && isParallelLocked(resolution);
-    const signature = `${expose}|${allowUrls}|${parallel}`;
+    const lockedProvider = expose ? resolution.lockedProvider : undefined;
+    const signature = `${expose}|${allowUrls}|${lockedProvider ?? ""}`;
 
     if (signature !== lastSignature) {
       // pi replaces a same-name definition, so this updates the schema
       // without ever registering a second tool.
-      register(allowUrls, expose, parallel);
+      register(allowUrls, expose, lockedProvider);
     }
 
     const current = pi.getActiveTools();

@@ -9,11 +9,10 @@ import {
   getFetchCandidates,
   getSearchCandidates,
   getSelectableProviders,
-  isParallelLocked,
   resolveResolutionContext,
 } from "../lib/candidates.ts";
 import { saveApiKey } from "../lib/credentials.ts";
-import { dedicatedState, isParallelActive } from "../lib/dedicated-config.ts";
+import { dedicatedState } from "../lib/dedicated-config.ts";
 import { readProviderPreferences, writeProviderPreferences } from "../lib/preferences.ts";
 import { PROVIDER_COMMAND_NAME } from "../lib/provider-command.ts";
 import { ADAPTERS, parallelAdapter } from "../lib/providers/index.ts";
@@ -305,8 +304,8 @@ test("Parallel locks priority and disables fallback to all other dedicated and m
           availableModels: [model, openaiResponsesModel(), googleModel()],
         });
         const resolution = resolveResolutionContext(context);
-        assert.equal(isParallelActive(resolution.preferences.apis), true);
-        assert.equal(isParallelLocked(resolution), true);
+        assert.equal(dedicatedState("parallel", resolution.preferences.apis).available, true);
+        assert.equal(resolution.lockedProvider, "parallel");
         assert.deepEqual(providers(getSearchCandidates(resolution)), ["parallel"]);
         assert.deepEqual(providers(getFetchCandidates(resolution)), ["parallel"]);
         assert.deepEqual(providers(getSelectableProviders(resolution, "search")), ["parallel"]);
@@ -404,7 +403,7 @@ test("Parallel input validation enforces objective + search_queries for search a
       { objective: "Valid objective", search_queries: ["q1"], mode: "fast" },
       { urls: [page], advanced_settings: { full_content: true } },
     ]) {
-      const parsed = parseWebSearchInput(invalid, { parallel: true });
+      const parsed = parseWebSearchInput(invalid, { lockedProvider: "parallel" });
       assert.equal(parsed.ok, false, JSON.stringify(invalid));
     }
 

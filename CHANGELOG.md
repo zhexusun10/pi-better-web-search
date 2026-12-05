@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.7 — Add Octen Premier search
+
+- Add standalone Octen Premier search (dynamic results only) and URL extraction,
+  with a provider-neutral `web_search` schema and no fallback. Parallel retains
+  priority when both are ready. Only source evidence reaches model results.
+- Add Octen to masked terminal login, API controls, and live smoke testing.
+- Update the homepage architecture graphic and Artificial Analysis chart: Octen
+  Premier (dynamic) ranks first at 86 in the 4 Dec 2026 snapshot.
+
 ## 1.0.6 — Add top-level UTC current_time to web_search output
 
 ### Added

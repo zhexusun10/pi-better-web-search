@@ -17,7 +17,7 @@ npm run verify:package
   tarball contains runtime sources, docs, assets, and metadata, while excluding
   tests, scripts, CI files, the local reference checkout, and `DESIGN.md`.
 - `npm run build` runs the checks, tests, package verification, and packs
-  `dist/pi-better-web-search-1.0.6.tgz`.
+  `dist/pi-better-web-search-1.0.7.tgz`.
 
 Tests import the TypeScript sources directly. The suite mocks `globalThis.fetch`
 and uses temporary cache directories. Coverage includes:
@@ -26,7 +26,7 @@ and uses temporary cache directories. Coverage includes:
 - capability-aware tool/field guidance, source verification/citation, optional
   search refinement, no invented global query limit or extra parameters, and
   explicit search-to-search-to-fetch calls without an automatic fixed chain;
-- five-provider terminal login with masked typing/paste, cancellation, local-TUI
+- six-provider terminal login with masked typing/paste, cancellation, local-TUI
   gating, immediate API exposure, persisted/env key precedence, safe status and
   logout, independent credential storage, atomic concurrent updates, corrupt
   store/save failure handling and secret-free notifications/settings/cache;
@@ -99,19 +99,21 @@ and uses temporary cache directories. Coverage includes:
 
 ```bash
 npm run test:live:search-apis -- all
-# Or select perplexity / keenable / exa / parallel instead of all.
+# Or select perplexity / keenable / exa / parallel / octen instead of all.
 ```
 
 This opt-in test prints only HTTP status/response shape, never credentials or
 request headers. It reads saved login keys first, then environment fallbacks
-(`PERPLEXITY_API_KEY`, `EXA_API_KEY`, `KEENABLE_API_KEY`, and
-`PARALLEL_API_KEY`); Perplexity, Exa, and Parallel are skipped without either
-source. Create keys at https://console.perplexity.ai or
+(`PERPLEXITY_API_KEY`, `EXA_API_KEY`, `KEENABLE_API_KEY`, `PARALLEL_API_KEY`,
+and `OCTEN_API_KEY`); with `all`, keyed providers are skipped without a saved or
+environment key. Create keys at https://console.perplexity.ai or
 https://dashboard.exa.ai/api-keys and use `/pi-better-web-search login` in pi's
-terminal. With a key, the Exa probe checks both highlights search and full-text
-fetch. Keenable uses public endpoints if neither key source is present. It sends only a public example
-query and URL, stops a provider after any failure, and may consume quota.
-See [dedicated APIs](search-apis.md). Unit tests never use inherited real keys.
+terminal. With a key, the Exa probe checks highlights search and full-text
+fetch. The Octen probe checks Premier + dynamic search and full-page extraction.
+Keenable uses public endpoints if neither key source is present. The script
+sends only a public example query and URL, stops a provider after any failure,
+and may consume quota. See [dedicated APIs](search-apis.md). Unit tests never use
+inherited real keys.
 
 ## Live DeepSeek test
 

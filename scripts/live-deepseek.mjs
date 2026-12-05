@@ -20,7 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const { dedicatedKey } = await import("../lib/dedicated-config.ts");
+const { dedicatedKey, DEDICATED_PROVIDERS } = await import("../lib/dedicated-config.ts");
 const key = dedicatedKey("deepseek");
 if (!key) {
   console.error("A saved DeepSeek key or DEEPSEEK_API_KEY is required for the live test.");
@@ -36,7 +36,7 @@ process.env.PI_BETTER_WEB_SEARCH_SETTINGS = join(cacheDir, "settings.json");
 process.env.PI_BETTER_WEB_SEARCH_MAX_CHARS ||= "1000000";
 
 const { writeProviderPreferences } = await import("../lib/preferences.ts");
-if (!writeProviderPreferences({ version: 1, apis: { parallel: false, perplexity: false, keenable: false, exa: false, deepseek: false } })) {
+if (!writeProviderPreferences({ version: 1, apis: Object.fromEntries(DEDICATED_PROVIDERS.map(provider => [provider, false])) })) {
   rmSync(cacheDir, { recursive: true, force: true });
   throw new Error("Could not isolate live-test provider settings");
 }

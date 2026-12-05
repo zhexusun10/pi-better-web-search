@@ -1,4 +1,5 @@
 import { Type, type TSchema } from "typebox";
+import type { LockedDedicatedProvider } from "./dedicated-config.ts";
 
 export type { TSchema } from "typebox";
 
@@ -21,6 +22,15 @@ export const WEB_SEARCH_QUERY_ONLY_DESCRIPTION = [
 export const MAX_URLS = 20;
 export const MAX_URL_LENGTH = 8192;
 export const MAX_PARALLEL_SEARCH_QUERIES = 3;
+export const OCTEN_MAX_QUERY_LENGTH = 500;
+export const OCTEN_MAX_URL_LENGTH = 2048;
+
+const OCTEN_WEB_SEARCH_DESCRIPTION = [
+  "Search the live web for current information and return ranked URLs with relevant excerpts.",
+  "Write one focused, self-contained question; replace pronouns and references with the actual names.",
+  "If you already have the URL, fetch it directly. Read relevant pages when excerpts lack context, and cite the source URLs used.",
+  "If evidence is missing or conflicting, target the specific gap with a refined query.",
+].join(" ");
 
 export const PARALLEL_SEARCH_DESCRIPTION =
   "Search the web and return result titles, URLs, and excerpts.";
@@ -52,18 +62,16 @@ const URLS_DESCRIPTION =
 
 export interface WebSearchSchemaOptions {
   allowUrls: boolean;
-  parallel?: boolean;
+  lockedProvider?: LockedDedicatedProvider;
 }
 
 /**
- * Build the model-facing schema. URL-capable providers get optional query and
- * urls fields; query-only providers get a required query. When Parallel is
- * active, the schema switches to Parallel's official objective, search_queries,
- * and urls fields. "At least one operation" is enforced at runtime because a
- * top-level anyOf is not compatible with all providers.
+ * Build the model-facing schema. Exclusive routes have their own contract;
+ * otherwise query is required only when URL fetch is unavailable. Enforce
+ * "at least one operation" at runtime instead of using a top-level anyOf.
  */
-export function buildWebSearchSchema({ allowUrls, parallel = false }: WebSearchSchemaOptions): TSchema {
-  if (parallel) {
+export function buildWebSearchSchema({ allowUrls, lockedProvider }: WebSearchSchemaOptions): TSchema {
+  if (lockedProvider === "parallel") {
     return Type.Object({
       objective: Type.Optional(Type.String({ minLength: 1, description: PARALLEL_OBJECTIVE_DESCRIPTION })),
       search_queries: Type.Optional(
@@ -80,6 +88,26 @@ export function buildWebSearchSchema({ allowUrls, parallel = false }: WebSearchS
           description: PARALLEL_URLS_DESCRIPTION,
         }),
       ),
+    }, { additionalProperties: false });
+  }
+
+  if (lockedProvider === "octen") {
+    return Type.Object({
+      query: Type.Optional(Type.String({
+        minLength: 1,
+        maxLength: OCTEN_MAX_QUERY_LENGTH,
+        description: "One focused web search question. Name the key entities and include relevant dates or versions. Use site:<domain>, before:YYYY-MM-DD, or after:YYYY-MM-DD only when a source or date restriction is needed. Omit query to only fetch the supplied URLs.",
+      })),
+      urls: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: OCTEN_MAX_URL_LENGTH }), {
+        minItems: 1,
+        maxItems: MAX_URLS,
+        description: "HTTP/HTTPS URLs to read directly. Use urls alone for page content; providing query also runs a separate web search.",
+      })),
+      extract_query: Type.Optional(Type.String({
+        minLength: 1,
+        maxLength: OCTEN_MAX_QUERY_LENGTH,
+        description: "Omit by default to read the full page. Set with urls only when the user explicitly asks for excerpts on a specific topic. Returns excerpts instead of full page content and does not trigger a web search.",
+      })),
     }, { additionalProperties: false });
   }
 
@@ -102,7 +130,8 @@ export function buildWebSearchSchema({ allowUrls, parallel = false }: WebSearchS
 }
 
 /** Keep usage guidance aligned with the capabilities exposed in the schema. */
-export function buildWebSearchToolDescription({ allowUrls, parallel = false }: WebSearchSchemaOptions): string {
-  if (parallel) return PARALLEL_WEB_SEARCH_DESCRIPTION;
+export function buildWebSearchToolDescription({ allowUrls, lockedProvider }: WebSearchSchemaOptions): string {
+  if (lockedProvider === "parallel") return PARALLEL_WEB_SEARCH_DESCRIPTION;
+  if (lockedProvider === "octen") return OCTEN_WEB_SEARCH_DESCRIPTION;
   return allowUrls ? WEB_SEARCH_DESCRIPTION : WEB_SEARCH_QUERY_ONLY_DESCRIPTION;
 }

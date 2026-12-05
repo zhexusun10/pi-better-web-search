@@ -1,10 +1,10 @@
 # pi-better-web-search
 
-**一个工具，所有 provider，原始结果。**
+**一个工具，所有 provider，来源直达。**
 
 这是一个 [pi](https://pi.dev) 扩展，只新增一个模型可调用的工具：`web_search`。
-使用 **Parallel、Keenable、Exa、Perplexity 或 DeepSeek** 搜索，在支持时抓取 URL，
-并在已认证的原生 provider 之间自动回退。不换对话模型，provider 数据原样返回。
+使用 **Parallel、Octen、Keenable、Exa、Perplexity 或 DeepSeek** 搜索，在支持时抓取 URL。
+普通模式可在已认证的 provider 之间自动回退，不必切换对话模型。
 
 [![Pi 1.5.2 verified](https://img.shields.io/badge/Pi-1.5.2_verified-blue.svg)](testing.md)
 
@@ -12,27 +12,29 @@
 
 ## 插件具体在做什么
 
-![pi-better-web-search：一个工具、Parallel 与 Keenable 搜索 API、原生 adapter、Parallel schema 锁定与原始结果](../assets/architecture.svg)
+![架构图：一个 web_search 工具、六个独立 API、Parallel 和 Octen 独占模式，以及普通模式下的原生回退](../assets/architecture.svg)
 
-Agent 调用 `web_search`：普通模式传入 `query` / `urls`，启用 Parallel 时传入
-Parallel 的 `objective` / `search_queries` / `urls`。路由器尊重各阶段的 provider 首选，
-重点使用 Keenable 和 Parallel；只有普通模式才会回退到合格的原生 provider。
-搜索和抓取分别保留成功结果，provider 的原始数据直接交回 agent。
+Agent 调用 `web_search`：普通模式使用 `query` / `urls`，选中 Parallel 或 Octen 时切换
+专属 schema，且不回退到其他 provider。搜索和抓取分别保留成功结果；来源证据不改写，
+开发者诊断信息不会混入模型结果。
 
 ## Search，是 agent 的巨大 buff
 
-**不搜索：33 分。Parallel Search（advanced，objective）与 Keenable Pro：83 分。**
-在这张 Artificial Analysis Search Index 快照中，Parallel 已位居最高分；Parallel
-的 fast objective 模式为 82 分，Exa 为 80 分，Perplexity 为 80 分。
+**Octen Search（Premier + dynamic）以 86 分位列第一；不搜索的基线是 33 分。**
+最新源码已支持该模式和 URL 提取。根据 Artificial Analysis，同一作答模型接入搜索后提升了 **53 分**。
 
-Artificial Analysis Search Index 把差距画得很直观：独立搜索工具把高质量的网页证据
-直接交给 agent，不让模型只依赖记忆。
+| 榜单顺序 | 评测配置 | Search Index |
+|---|---|---:|
+| 1 | **Octen Search（premier，dynamic）** | **86** |
+| 2 | Parallel Search（advanced，objective） | 83 |
+| 3 | Keenable Search（pro） | 83 |
+| — | 仅模型（不搜索） | 33 |
 
-![Artificial Analysis Search Index：Parallel Search advanced objective 83、Keenable Pro 83、Parallel fast objective 82、Keenable realtime 82、Exa auto 80、Perplexity medium 80、OpenAI Web Search 74、DeepSeek summary 69](../assets/search-index.png)
+![Artificial Analysis Search Index：Octen Premier dynamic 以 86 分领先，Parallel advanced objective 和 Keenable Pro 均显示 83 分，不搜索基线为 33 分](../assets/search-index.png)
 
-*来源：[Artificial Analysis Search Index](https://artificialanalysis.ai/agents/search-api)，
-2026 年 11 月 21 日截图；综合 DeepSearchQA F1、BrowseComp 准确率和 AA-Omniscience
-准确率。[评测方法](https://artificialanalysis.ai/methodology/search-api)。*
+*图表来源：[Artificial Analysis，2026 年 12 月 4 日](https://x.com/ArtificialAnlys/status/2128667649391611940/photo/1)。
+[实时榜单](https://artificialanalysis.ai/agents/search-api) · [评测方法](https://artificialanalysis.ai/methodology/search-api)。
+这是第三方评测，不是本插件实测。AA 在 Octen 评测中只检索英文来源；本插件不强制限定语言。*
 
 对 coding agent 来说，互联网就是超大规模的外部工作记忆：官方文档、现成的库、
 经过验证的实现、迁移指南，以及眼前这个报错的解决方案。
@@ -44,22 +46,19 @@ Artificial Analysis Search Index 把差距画得很直观：独立搜索工具�
 
 冲着成为你首选的 Web Search 工具而来：
 
-- **搜索专家，而不只是模型厂商的附属搜索。** Parallel advanced Search、Keenable Pro、
-  Exa highlights、Perplexity 标准 Web Search，以及 DeepSeek 原生 Search/Fetch。
-- **Parallel 启用时使用官方 agent schema。** Parallel 使用 `objective`、
-  `search_queries` 和 `urls`；由于它与普通的 `query` / `urls` contract 不兼容，
-  启用 Parallel 后路由锁定 Parallel，不会回退到其他 provider。
+- **搜索专家，而不只是模型厂商的附属搜索。** Parallel advanced Search，以及 **Octen Premier Search**（源码可用，固定 dynamic 模式）、Keenable Pro、Exa highlights、Perplexity 标准 Web Search 和 DeepSeek 原生 Search/Fetch。
+- **独占模式。** 选中 Parallel 或 Octen 时，工具切换到专属 schema，锁定路由且不回退。
 - **对话模型与搜索引擎解耦。** 专用 API 不需要注册 chat 模型；终端隐藏输入登录，立即可用。
-- **搜索 → 阅读 → 实现。** 先找到现成方案，再按需抓取一手来源；普通模式一个工具，只有
-  `query` 和可选 `urls`；Parallel 启用时使用其官方字段。
+- **搜索 → 阅读 → 实现。** 用同一个工具找到现成方案，再按需抓取一手来源。
 - **可靠性不是附加功能。** 搜索/抓取独立首选、跨 provider fallback、健康冷却、逐 URL 恢复；
   失败不能吞掉已经成功的数据。
-- **轻薄、开源、原汁原味。** 原始结果直接返回，不再套一层总结模型；无 MCP、无新增运行时依赖、
+- **轻薄、开源、原汁原味。** 直接返回来源证据，不再套一层总结模型；无 MCP、无新增运行时依赖、
   不修改系统提示词。
 
 ## 安装，登录，开搜
 
-**1.0.6 已可用。** [查看更新说明与下载安装包](https://github.com/zhexusun10/pi-better-web-search/releases/tag/v1.0.6)。
+**源码版本 1.0.7 已发布。** [查看更新说明与下载](https://github.com/zhexusun10/pi-better-web-search/releases/tag/v1.0.7)。
+npm 包会单独手动发布；体验此源码版本请按下文从 GitHub 或本地 checkout 安装。
 
 ```bash
 pi install npm:pi-better-web-search
@@ -71,17 +70,13 @@ pi install npm:pi-better-web-search
 /pi-better-web-search login
 ```
 
-选择 **Parallel、Keenable、Exa、Perplexity 或 DeepSeek**，在隐藏输入框粘贴密钥并按 Enter。
-Parallel 会立即使用官方的 `objective` / `search_queries` / `urls` schema。
-无需环境变量、重启或对话模型配置。已有合格的原生 provider 登录，在禁用 Parallel 后也能继续作为回退使用。
+选择 **Parallel、Octen、Keenable、Exa、Perplexity 或 DeepSeek**，在隐藏输入框粘贴密钥并按 Enter。
+无需环境变量、重启或对话模型配置。
 
 试试：*“先搜索官方迁移指南和现成可用的库，不要直接从零实现。”*
 
-> **Parallel 模式有意不同。** 启用 Parallel 后，工具 schema 会从 `query` / `urls`
-> 切换为官方的 `objective` / `search_queries` / `urls`。搜索必须同时提供
-> `objective` 和 1–3 个 `search_queries`；URL 提取可以只传 `urls`，也可以附带
-> `objective`。由于两个 schema 不兼容，路由会锁定 Parallel，不会回退到其他 provider。
-> 运行 `/web-search-api parallel` 并选择 **Disable**，即可恢复普通 schema 和 provider fallback。
+> **Parallel 和 Octen 是独占模式。** 两者都可用时 Parallel 优先。要改用 Octen，
+> 运行 `/web-search-api parallel` 并选择 **Disable**。禁用两个独占 API 后恢复普通 schema 和回退。
 
 也可以从 GitHub 安装最新源码，或使用本地 checkout：
 
@@ -106,8 +101,7 @@ pi install ./path/to/pi-better-web-search
 - **正确的暴露规则。** 当前模型不支持搜索，且没有任何已登录/已配置 API key
   的兼容 provider 时，工具隐藏。模型接口要求 luna/haiku/flash 轻量档位；
   独立搜索 API 不受此限制。
-- **自动 fallback。** 当前模型不能搜索，或某个 provider 调用失败时，自动尝试
-  其他已认证的 provider 接口，直到成功。
+- **普通模式自动 fallback。** 当前模型不能搜索，或请求失败时，尝试其他已认证的接口。
 - **记住成功接口。** 搜索和 URL 抓取的成功 provider 分别缓存。下次当前模型
   不能搜索时，优先使用记住的接口。
 - **provider 变化后重新探测。** 新增/删除 provider、登录、API key 或可用模型
@@ -147,9 +141,13 @@ pi install ./path/to/pi-better-web-search
 ```
 
 Parallel 搜索必须同时提供 `objective` 和 `search_queries`；URL 提取接受 `urls`，
-并可选 `objective`。启用 Parallel 时传入 `query` 会被拒绝。因为两套 contract
-不兼容，只会路由到 Parallel，不会尝试其他 provider fallback。使用
-`/web-search-api parallel` 禁用后，才会恢复普通 schema。
+并可选 `objective`。Parallel 模式下 `query` 会被拒绝，不会回退到其他 provider。
+
+Octen 模式使用 `query` 搜索、`urls` 读取已知页面。随 `urls` 提供可选 `extract_query`
+时只提取相关片段，不发起搜索。两种查询各最多 500 字符，每条 URL 最多 2,048 字符。
+请求与返回详见 [Octen 专用 API](search-apis.md#octen-premier-search-and-url-extraction)。
+
+以下描述普通 schema：
 
 - `query` 搜索网页，只去掉首尾空白，搜索语法其余部分原样保留。如果选中
   DeepSeek 且 query 超过 128 个 Unicode 字符，工具会直接返回实际长度和上限，
@@ -157,7 +155,7 @@ Parallel 搜索必须同时提供 `objective` 和 `search_queries`；URL 提取�
 - `urls` 分析指定页面。可以**单独使用**，也可以和 `query` 一起使用。两者同时
   提供时，会额外发起网页搜索，再分析 URL；仅抓取指定 URL 时不要传 `query`。
 - 提供 `urls` 时必须包含 **1–20** 个非空字符串，每个最多 **8192 个 Unicode 字符**。
-- 两种 schema 均设置 `additionalProperties: false`。运行时也会拒绝 `model`、
+- 所有 schema 均设置 `additionalProperties: false`。运行时也会拒绝 `model`、
   `provider`、`mode` 等未知参数，不会静默忽略或发起 provider 请求。
 - 必须至少有一个非空 `query` 或一个合法 URL。该规则在运行时检查，不使用
   顶层 `anyOf`，以兼容所有模型 provider。
@@ -202,9 +200,9 @@ URL 失败写入 `fetched[].error`。只有请求结构非法或没有任何成�
 /pi-better-web-search login
 ```
 
-选择 **Parallel、DeepSeek、Exa、Keenable、Perplexity** 中的一个，在隐藏输入框输入 API key，
+选择 **Parallel、Octen、DeepSeek、Exa、Keenable、Perplexity** 中的一个，在隐藏输入框输入 API key，
 按 Enter 保存并立即启用；按 Esc 取消。无需设置环境变量、重启或先配置对话模型。
-保存的密钥优先于环境变量，原有手动 provider 首选和 fallback 保持不变。
+保存的密钥优先于环境变量，原有手动首选不会被修改。
 
 `/pi-better-web-search status` 仅显示密钥是否已保存；`/pi-better-web-search logout`
 删除所选密钥并禁用独立 API。密钥独立保存在 `<pi agent dir>/better-web-search-auth.json`，
@@ -212,13 +210,14 @@ URL 失败写入 `fetched[].error`。只有请求结构非法或没有任何成�
 命令参数。环境变量方式仍兼容。`/web-search-api` 用于开关接口，
 `/web-search-provider` 用于设置搜索和抓取的首选。Keenable 公共模式仍需单独确认。
 
-- **Parallel**：官方 advanced Search 使用 `objective` + `search_queries`（1–3 条），Extract 使用 `urls` + 可选 `objective`；启用后 schema 和路由锁定 Parallel，不回退到其他 provider。
+- **Parallel**：官方 advanced Search 使用 `objective` + `search_queries`（1–3 条），Extract 使用 `urls` + 可选 `objective`。
+- **Octen**：只用 `/search-premier` + `result_type: "dynamic"`，最多 10 条搜索结果；`/extract` 返回正文或相关片段。
 - **Perplexity**：只使用 `POST /search`，明确发送 `search_type: "web"`，**不用 fast**，
   不传 `effort`、`preset`、`model` 等参数；不支持 Fetch，不调用 Agent/Orchestrator API。
 - **Keenable**：`mode: "pro"` 搜索，GET + `live=true` 抓取；不用 realtime 快速模式。
 - **Exa**：默认 auto 搜索，10 条结果与 highlights；通过 `/contents` 提取已知页面全文。
 - **DeepSeek**：原生 Search/Fetch，搜索返回 10 条结果及内容。
-- **优先级**：Parallel 启用时独占并锁定；禁用后为手动首选 → Keenable → Exa → Perplexity → 独立 DeepSeek → 原生自动路由。
+- **优先级**：Parallel 优先，其次 Octen，选中后独占且无回退。普通模式为手动首选 → Keenable → Exa → Perplexity → 独立 DeepSeek → 原生自动路由。
   Fetch 跳过 Perplexity；手动首选即使此前失败也会首先重试，原生自动路由保留健康冷却和部分结果。
 - 专用 API 不依赖对话模型，也不受 luna/haiku/flash 名称限制。单独配置 Perplexity 时
   schema 仍只有 `query`；配置 Keenable 或其他 URL-capable provider 后才暴露 `urls`。
@@ -227,7 +226,7 @@ URL 失败写入 `fetched[].error`。只有请求结构非法或没有任何成�
 
 ## Provider 支持
 
-除了上述 **5 家独立搜索 API**，还保留 **10 类原生 provider 与 Anthropic Messages**，
+除了上述 **6 家独立搜索 API**，还保留 **10 类原生 provider 与 Anthropic Messages**，
 自动发现凭据，按各家原生协议调用：
 
 | # | Provider 类别 | 网页搜索 | URL 分析 | 原生协议与端点接口 |
@@ -262,11 +261,9 @@ Provider 识别顺序：
 5. OpenAI-compatible Responses API（OpenAI、Azure OpenAI、OpenAI Codex、GitHub Copilot、OpenCode）
 6. Anthropic Messages（Claude）
 
-五家独立 API 均支持终端隐藏输入登录，也兼容环境变量作为密钥 fallback。
-使用 `/web-search-api [parallel|deepseek|exa|keenable|perplexity]` 管理开关。
-普通模型可见参数仍为 `query` / `urls`；启用 Parallel 时切换为官方的
-`objective` / `search_queries` / `urls` schema。
-详见 [独立 API 配置](search-apis.md) 和 [Exa / Keenable 集成说明](search-skills.md)。
+独立 API 均支持终端隐藏输入登录，也可从环境变量读取密钥。
+使用 `/web-search-api [parallel|octen|keenable|exa|perplexity|deepseek]` 管理开关。
+详见 [独立 API 配置](search-apis.md) 和 [搜索描述说明](search-skills.md)。
 
 各 provider 的请求形状、鉴权细节和 URL 支持见 [Provider 细节](providers.md)。
 
@@ -288,10 +285,9 @@ provider；也可以直接打开对应选择器：
 自动选择；按 Esc 取消不修改配置。选择不会切换对话模型，也不改变模型可见的工具 schema。
 
 手动选择通常是**首选，不是锁定**：优先尝试所选独立 API 或该原生 provider 最新的合格轻量模型，
-再尝试已配置的独立 API、当前 provider、成功缓存和其他候选。**Parallel 是例外**：启用后
-schema 不兼容，搜索和抓取都锁定 Parallel，不会 fallback 到其他 provider；使用
-`/web-search-api parallel` 禁用后才恢复普通行为。其他 provider 即使此前失败或收到
-Retry-After，仍会自动 fallback；URL 抓取只重试未成功的 URL；输入校验和取消行为保持不变。
+再尝试已配置的独立 API、当前 provider、成功缓存和其他候选。**Parallel 和 Octen 是例外**：
+选中后搜索和抓取都锁定到相应 API，不会回退。普通模式下，其他候选仍可在请求失败时接手；
+URL 抓取只重试未成功的 URL；输入校验和取消行为保持不变。
 
 配置跨会话保存到 `~/.pi/agent/better-web-search-settings.json`，遵循
 `PI_CODING_AGENT_DIR`，也可以用 `PI_BETTER_WEB_SEARCH_SETTINGS` 覆盖路径：
@@ -312,7 +308,7 @@ Retry-After，仍会自动 fallback；URL 抓取只重试未成功的 URL；输�
 可用独立 API 时隐藏工具，不自动升级其他推理模型档位。
 
 上述轻量档位限制只针对模型接口；专用 Search API 不调用推理模型。
-在可用的手动首选之后，先尝试已配置的 **Keenable → Exa → Perplexity → 独立 DeepSeek**
+普通模式下，在可用的手动首选之后，先尝试 **Keenable → Exa → Perplexity → 独立 DeepSeek**
 （Fetch 跳过 Perplexity），
 随后自动搜索顺序为：
 
@@ -457,8 +453,9 @@ Provider 内容放在 JSON 外层中返回。独立 API 响应中已知的计费
   `id`，以及 Exa 的 `requestId` / `costDollars` / `searchTime` /
   `warnings` / `resolvedSearchType`。provider 的 `server_time` 时间戳原样保留；
   Exa 的 `notices` 解释结果生成方式，也继续保留。
-  只处理响应外层，不递归删除结果或正文中的同名字段，详见[响应元数据处理](search-apis.md#interfaces)。
-- 未超出大小限制时，provider 的未知字段也会保留。
+  这些适配器不递归删除结果或正文中的同名字段。Octen 则仅保留来源证据，去掉请求 ID、计费、
+  模式与原始诊断，错误只提供可操作的提示。详见[响应元数据处理](search-apis.md#interfaces)。
+- 大多数适配器会保留未超出大小限制的未知字段。
 
 最终大小保护默认限制结果及错误文本不超过 **96,000 个 Unicode code point**。
 未超限时保留原始字段及格式；如果只是缩进导致超限，会先压缩 JSON，
@@ -500,9 +497,8 @@ PowerShell 使用 `$env:PI_BETTER_WEB_SEARCH_MAX_CHARS = "100000"`。
 - pi 已配置官方 `deepseek` provider 凭据，可调用原生 Search/Fetch，无需可用对话模型或 `flash` id；或
 - 已配置可用的专用 Search API，无需对话模型。
 
-模型接口的 `urls` 暴露也遵守轻量档位限制；独立 **Parallel、Keenable、Exa 和
+模型接口的 `urls` 暴露也遵守轻量档位限制；独立 **Parallel、Octen、Keenable、Exa 和
 DeepSeek**，以及通过 pi 认证的 DeepSeek 原生工具，无需 chat 模型即可提供 URL 抓取。
-启用 Parallel 时使用官方 schema，且不会回退到其他 provider。
 
 当前模型不支持搜索，且没有兼容的登录/API key 时，工具保持隐藏（从 active
 tool set 移除）。扩展不会调用未认证的 provider。可用 provider 或凭据集合变化
@@ -582,7 +578,7 @@ npm run build
 ```
 
 `npm run build` 会运行检查、测试、包内容验证，并生成
-`dist/pi-better-web-search-1.0.6.tgz`。不会自动发布。
+`dist/pi-better-web-search-1.0.7.tgz`。不会自动发布。
 
 测试是 `.mjs` 文件，直接导入 `.ts` 源码，mock `globalThis.fetch`，使用临时缓存
 目录。详见 [测试](testing.md) 和 [发布](publishing.md)。

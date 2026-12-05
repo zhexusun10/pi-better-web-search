@@ -1,7 +1,15 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { hasEnvAuth } from "./auth.ts";
-import { configuredDedicatedProviders, dedicatedFingerprintEntries, DEDICATED_INFO, DEDICATED_PROVIDERS, isParallelActive, type DedicatedProvider } from "./dedicated-config.ts";
+import {
+  configuredDedicatedProviders,
+  dedicatedFingerprintEntries,
+  DEDICATED_INFO,
+  DEDICATED_PROVIDERS,
+  lockedDedicatedProvider,
+  type DedicatedProvider,
+  type LockedDedicatedProvider,
+} from "./dedicated-config.ts";
 import { readProviderPreferences, type ProviderPreferences } from "./preferences.ts";
 import {
   fingerprintAvailableModels,
@@ -33,6 +41,7 @@ export interface ResolutionContext {
   available: Candidate[];
   cache: PreferenceCache;
   preferences: ProviderPreferences;
+  lockedProvider?: LockedDedicatedProvider;
   fingerprint: string;
   fresh: boolean;
 }
@@ -208,6 +217,13 @@ function availableModels(ctx: ExtensionContext): Model<Api>[] {
   }
 }
 
+/** Pick the schema and exclusive route before parsing, without model discovery. */
+export function resolveRoutingConfiguration() {
+  const preferences = readProviderPreferences();
+  const dedicatedProviders = configuredDedicatedProviders(preferences.apis);
+  return { preferences, dedicatedProviders, lockedProvider: lockedDedicatedProvider(dedicatedProviders) };
+}
+
 /**
  * Collect the current model and the authenticated chat models once. The cache
  * and fingerprint come from the same snapshot so candidate ordering and cache
@@ -216,6 +232,7 @@ function availableModels(ctx: ExtensionContext): Model<Api>[] {
 export function resolveResolutionContext(
   ctx: ExtensionContext,
   model?: Model<Api>,
+  { preferences, dedicatedProviders, lockedProvider } = resolveRoutingConfiguration(),
 ): ResolutionContext {
   const conversationModel = model ?? ctx.model;
   const current = candidateForModel(conversationModel);
@@ -235,8 +252,7 @@ export function resolveResolutionContext(
   const piDeepSeek = piDeepSeekToolsCandidate(ctx, available, current);
   if (piDeepSeek) available.push(piDeepSeek);
 
-  const preferences = readProviderPreferences();
-  for (const provider of configuredDedicatedProviders(preferences.apis)) {
+  for (const provider of dedicatedProviders) {
     available.push(dedicatedCandidate(provider));
   }
   const cache = readCache();
@@ -251,6 +267,7 @@ export function resolveResolutionContext(
     available,
     cache,
     preferences,
+    lockedProvider,
     fingerprint,
     fresh: isFreshDiscovery(cache, fingerprint),
   };
@@ -335,9 +352,10 @@ function usableFamilyCandidates(
   );
 }
 
-export function isParallelLocked(resolution: Pick<ResolutionContext, "preferences" | "available">): boolean {
-  return isParallelActive(resolution.preferences.apis)
-    || resolution.available.some(candidate => candidate.family === "parallel" && candidate.adapter.standalone);
+function lockedCandidate(resolution: ResolutionContext): Candidate | undefined {
+  return resolution.available.find(candidate =>
+    candidate.family === resolution.lockedProvider && candidate.adapter.standalone,
+  );
 }
 
 function buildCandidates(
@@ -351,14 +369,11 @@ function buildCandidates(
   const seen = new Set<string>();
   if (cap < 1) return selected;
 
-  // Parallel uses a distinct two-field search schema (objective + search_queries),
-  // so when active it locks routing to Parallel and disables cross-provider fallback.
-  if (isParallelLocked(resolution)) {
-    const parallel = resolution.available.find(candidate =>
-      candidate.family === "parallel" && candidate.adapter.standalone && isUsable(candidate),
-    ) ?? (isParallelActive(resolution.preferences.apis) ? dedicatedCandidate("parallel") : undefined);
-    if (parallel && isUsable(parallel)) selected.push(parallel);
-    return selected;
+  // Exclusive schemas never fall through to a different provider, even when
+  // the selected route cannot serve the requested operation.
+  if (resolution.lockedProvider) {
+    const candidate = lockedCandidate(resolution);
+    return candidate && isUsable(candidate) ? [candidate] : selected;
   }
 
   // Explicit choices outrank automatic hints, but never restrict fallback or
@@ -467,6 +482,7 @@ export function getFetchCandidates(
 }
 
 export function hasExposedCandidate(resolution: ResolutionContext): boolean {
+  if (resolution.lockedProvider) return supportsSearch(lockedCandidate(resolution));
   if (supportsSearch(resolution.current)) return true;
   return resolution.available.some((candidate) => supportsSearch(candidate));
 }
@@ -503,6 +519,7 @@ export function getSelectableProviders(
 }
 
 export function hasUrlCandidate(resolution: ResolutionContext): boolean {
+  if (resolution.lockedProvider) return supportsUrls(lockedCandidate(resolution));
   const availableKeys = new Set(resolution.available.map((candidate) => candidateKey(candidate)));
   const seen = new Set<string>();
 

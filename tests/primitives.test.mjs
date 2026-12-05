@@ -132,6 +132,7 @@ test("adapter registry exposes native and dedicated families with final capabili
     keenable: { label: "Keenable", search: true, urls: true, fetch: true },
     exa: { label: "Exa Search", search: true, urls: true, fetch: true },
     parallel: { label: "Parallel Search", search: true, urls: true, fetch: true },
+    octen: { label: "Octen Search", search: true, urls: true, fetch: true },
   };
 
   for (const [family, config] of Object.entries(expected)) {

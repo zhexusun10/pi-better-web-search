@@ -8,8 +8,10 @@ import { perplexityAdapter } from "./perplexity.ts";
 import { keenableAdapter } from "./keenable.ts";
 import { exaAdapter } from "./exa.ts";
 import { parallelAdapter } from "./parallel.ts";
+import { octenAdapter } from "./octen.ts";
 
 export { exaAdapter } from "./exa.ts";
+export { octenAdapter } from "./octen.ts";
 export { parallelAdapter } from "./parallel.ts";
 export { perplexityAdapter } from "./perplexity.ts";
 export { keenableAdapter } from "./keenable.ts";
@@ -42,4 +44,5 @@ export const ADAPTERS: Record<ProviderFamily, ProviderAdapter> = {
   keenable: keenableAdapter,
   exa: exaAdapter,
   parallel: parallelAdapter,
+  octen: octenAdapter,
 };

@@ -1,11 +1,11 @@
 # pi-better-web-search
 
-**One tool. Every provider. Raw results.**
+**One tool. Every provider. Source-backed results.**
 
 A [pi](https://pi.dev) extension that adds exactly one model-callable tool:
-`web_search`. Search with **Parallel, Keenable, Exa, Perplexity, or DeepSeek**, fetch URLs
-when supported, and automatically fall back across authenticated native
-providers. Keep your conversation model; get provider results as-is.
+`web_search`. Search with **Parallel, Octen, Keenable, Exa, Perplexity, or DeepSeek**,
+fetch URLs when supported, and fall back across authenticated providers in normal
+mode. Keep your conversation model; get source results without an extra synthesis pass.
 
 [![CI](https://github.com/zhexusun10/pi-better-web-search/actions/workflows/ci.yml/badge.svg)](https://github.com/zhexusun10/pi-better-web-search/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/pi-better-web-search)](https://www.npmjs.com/package/pi-better-web-search)
@@ -17,31 +17,34 @@ providers. Keep your conversation model; get provider results as-is.
 
 ## How it works
 
-![pi-better-web-search: one tool, Parallel and Keenable search APIs, native adapters, and raw results](assets/architecture.svg)
+![Architecture: one web_search tool, six standalone search APIs, exclusive Parallel and Octen modes, and native fallback in normal mode](assets/architecture.svg)
 
-Your agent calls `web_search` with the normal `query` / `urls` schema, or with
-Parallel's `objective` / `search_queries` / `urls` schema when Parallel is active.
-The router honors per-phase provider preferences, prioritizes Keenable and
-Parallel, and falls back to eligible native providers only in normal mode.
-Search and fetch keep their successful results independently; raw provider data
-goes straight back to the agent.
+Your agent calls `web_search` with the normal `query` / `urls` schema, or a
+dedicated schema when Parallel or Octen is selected. Those two modes never fall
+back to another provider. In normal mode the router honors per-phase preferences
+and falls back to other eligible providers. Search and fetch keep their successes
+independently, and developer-only bookkeeping stays out of model results.
 
 ## Search is an agent superpower
 
-**33 without search. Parallel Search (advanced, objective) and Keenable Pro: 83.**
-That puts Parallel at the top of this Artificial Analysis Search Index snapshot;
-the model-only baseline is 33, while Parallel's fast objective mode scores 82,
-Exa reaches 80, and Perplexity reaches 80.
+**Octen Search (premier, dynamic) ranks #1 with 86, versus 33 without search.**
+The source version now supports that Octen mode and URL extraction. Artificial
+Analysis reported a **53-point lift** over the same answer model without search.
 
-The Artificial Analysis Search Index makes the difference visible: independent
-search tools put high-quality web evidence in front of the agent instead of
-asking the model to rely on memory alone.
+| Leaderboard order | Benchmarked configuration | Search Index |
+|---|---|---:|
+| 1 | **Octen Search (premier, dynamic)** | **86** |
+| 2 | Parallel Search (advanced, objective) | 83 |
+| 3 | Keenable Search (pro) | 83 |
+| — | Model only (no search) | 33 |
 
-![Artificial Analysis Search Index: Parallel Search advanced objective 83, Keenable Pro 83, Parallel fast objective 82, Keenable realtime 82, Exa auto 80, Perplexity medium 80, OpenAI Web Search 74, DeepSeek summary 69](assets/search-index.png)
+![Artificial Analysis Search Index: Octen Premier dynamic leads at 86; Parallel advanced objective and Keenable Pro each display 83; model-only baseline 33](assets/search-index.png)
 
-*Source: [Artificial Analysis Search Index](https://artificialanalysis.ai/agents/search-api),
-21 Nov 2026 screenshot. Scores combine DeepSearchQA F1, BrowseComp accuracy and
-AA-Omniscience accuracy. [Methodology](https://artificialanalysis.ai/methodology/search-api).*
+*Chart: [Artificial Analysis, 4 Dec 2026](https://x.com/ArtificialAnlys/status/2128667649391611940/photo/1).
+[Live leaderboard](https://artificialanalysis.ai/agents/search-api) ·
+[Methodology](https://artificialanalysis.ai/methodology/search-api). These are
+external benchmark scores, not measurements of this extension. AA filters Octen
+search results to English in the benchmark; this extension does not force a language.*
 
 For a coding agent, the web is working memory at internet scale: official docs,
 existing libraries, battle-tested implementations, migration guides, and fixes
@@ -55,25 +58,24 @@ trial and error into a direct path to a successful task, with fewer wasted token
 Built to be the web-search tool you reach for first:
 
 - **Search specialists, not just model-provider search.** Parallel advanced Search,
-  Keenable Pro, Exa highlights, Perplexity's standard web Search API, and native
-  DeepSeek.
-- **Parallel's official agent schema when enabled.** Parallel uses `objective`,
-  `search_queries`, and `urls`; because this schema is incompatible with the
-  normal `query` / `urls` contract, active Parallel routing is locked to Parallel
-  and does not fall back to other providers.
+  **Octen Premier Search is available in source** (fixed to dynamic results),
+  alongside Keenable Pro, Exa highlights, Perplexity's standard web Search API,
+  and native DeepSeek.
+- **Exclusive modes.** Parallel and Octen each switch the tool schema and lock
+  routing to the selected API with no fallback.
 - **Your model, your search engine.** Standalone APIs work independently of the
   conversation model. Log in once in a masked terminal dialog and start searching.
 - **Search → read → build.** Search for solutions, fetch the primary sources,
-  and implement with evidence. One tool uses `query` / `urls` normally, or
-  Parallel's `objective` / `search_queries` / `urls` schema when Parallel is active.
+  and implement with evidence. One tool covers both search and URL fetch.
 - **Resilient by design.** Independent search/fetch preferences, automatic
   cross-provider fallback, cooldowns, and per-URL recovery that keeps successes.
-- **A thin, open-source integration.** Raw provider results, no extra synthesis
+- **A thin, open-source integration.** Provider-grounded evidence, no extra synthesis
   pass, no MCP server, no new runtime dependency, no system-prompt modifications.
 
 ## Install and search
 
-**Version 1.0.6 is available.** [Release notes and package download](https://github.com/zhexusun10/pi-better-web-search/releases/tag/v1.0.6).
+**Version 1.0.7 source release.** [Release notes and download](https://github.com/zhexusun10/pi-better-web-search/releases/tag/v1.0.7).
+The npm package is published separately; use the GitHub or local install below to try this release.
 
 ```bash
 pi install npm:pi-better-web-search
@@ -85,23 +87,16 @@ Then start a new pi process, or run `/reload` in an existing session. In pi's te
 /pi-better-web-search login
 ```
 
-Choose **Parallel, Keenable, Exa, Perplexity, or DeepSeek**, paste your key into the hidden
-input, and press Enter. Parallel is ready immediately with its official
-`objective` / `search_queries` / `urls` schema. The API is available immediately—no chat-model setup
-or environment-variable ceremony. An eligible authenticated native provider can
-be used as fallback when Parallel is disabled.
+Choose **Parallel, Octen, Keenable, Exa, Perplexity, or DeepSeek**, paste your key
+into the hidden input, and press Enter. The API is available immediately without
+chat-model setup or environment variables.
 
 Try: *“Find the official migration guide and an existing library for this before
 implementing it from scratch.”*
 
-> **Parallel mode is intentionally different.** When Parallel is enabled, the
-> tool schema changes from `query` / `urls` to Parallel's official
-> `objective` / `search_queries` / `urls` fields. Search requires both
-> `objective` and 1–3 `search_queries`; URL extraction accepts `urls` with an
-> optional `objective`. Because the schemas are incompatible, routing is locked
-> to Parallel and fallback to other providers is disabled. Run
-> `/web-search-api parallel` and choose **Disable** to restore the normal schema
-> and provider fallback.
+> **Parallel and Octen are exclusive modes.** If both are ready, Parallel wins.
+> To use Octen instead, run `/web-search-api parallel` and choose **Disable**.
+> Disable both exclusive APIs to restore normal schema and fallback.
 
 Install the latest source from GitHub, or use a local checkout:
 
@@ -128,9 +123,8 @@ A focused tool with the reliability features an agent actually needs:
   compatible search interface and no compatible provider is authenticated. A
   configured dedicated search API, pi-authenticated DeepSeek tools, or an
   authenticated lightweight model exposes it.
-- **Automatic fallback.** If the current model cannot search, or a provider
-  call fails, the extension tries other authenticated provider interfaces until
-  one succeeds.
+- **Automatic fallback in normal mode.** If the current model cannot search
+  or a request fails, the extension tries other authenticated interfaces.
 - **Remembered interfaces.** The successful search and fetch providers are
   cached under pi's agent directory. The next call uses the remembered
   interface when the current model cannot search.
@@ -176,17 +170,20 @@ shape:
 
 Parallel search requires both `objective` and `search_queries`; URL extraction
 accepts `urls` with an optional `objective`. `query` is rejected while Parallel
-is active. Since the two contracts are incompatible, only Parallel is routed
-and no other provider fallback is attempted. Disable Parallel with
-`/web-search-api parallel` to return to the normal schema.
+is active. No other provider fallback is attempted.
+
+Octen uses `query` for search and `urls` for extraction. An optional
+`extract_query` with `urls` extracts only focused excerpts, without starting a
+search. Each query is limited to 500 characters, and each URL to 2,048
+characters. See [Octen requests and responses](docs/search-apis.md#octen-premier-search-and-url-extraction).
 
 | Mode | Model-facing fields | Search input | URL extraction | Routing |
 |---|---|---|---|---|
 | Normal | `query`, optional `urls` | A non-empty `query` | `urls` alone or with `query` | Provider fallback enabled |
 | Parallel active | `objective`, `search_queries`, optional `urls` | `objective` + 1–3 `search_queries` | `urls` alone or with optional `objective` | Parallel only; no fallback |
+| Octen active | `query`, `urls`, `extract_query` | A non-empty `query` | `urls` alone or with optional `extract_query` | Octen only; no fallback |
 
-The bullets below describe the normal schema unless they explicitly mention
-Parallel.
+The bullets below describe the normal schema unless otherwise noted.
 
 - `query` searches the web in normal mode. Outer whitespace is trimmed; search
   operators are otherwise passed through unchanged. If DeepSeek is selected and
@@ -200,7 +197,7 @@ Parallel.
   mode, use `urls` alone or add the optional `objective`; do not send `query`.
 - If supplied, `urls` must contain **1–20** non-empty strings, each at most
   **8192 Unicode characters**.
-- Both schema variants reject extra arguments (`additionalProperties: false`);
+- All schemas reject extra arguments (`additionalProperties: false`);
   runtime validation also rejects unknown fields such as `model`, `provider`,
   and `mode` before any provider request.
 - The normal schema requires at least one non-empty `query` or one valid URL;
@@ -210,8 +207,7 @@ Parallel.
 - The `urls` field is hidden when no usable interface supports URL analysis. In
   that configuration `query` is required, and its description contains no
   URL/fetch guidance.
-- Search and URL analysis may use different providers in normal mode. Parallel
-  mode intentionally uses Parallel for both phases and does not fall back.
+- Search and URL analysis may use different providers only in normal mode.
 - Research can use explicit follow-up calls: search, inspect the evidence, refine
   the query if needed, then fetch relevant sources when available. There is no
   automatic fixed search chain or global query-length cap from the skills; see
@@ -251,8 +247,8 @@ catalog is empty or has no `flash` model. Select it with `/web-search-provider f
 or `/web-search-provider search`. No inference model is invoked and no key is copied.
 Third-party gateways merely hosting DeepSeek models are not treated as the official API.
 
-Run **`/pi-better-web-search login`** in pi's terminal, choose **Parallel, Keenable,
-Exa, Perplexity, or DeepSeek**, then paste/type the API key into the **hidden input**
+Run **`/pi-better-web-search login`** in pi's terminal, choose **Parallel, Octen,
+Keenable, Exa, Perplexity, or DeepSeek**, then paste/type the API key into the **hidden input**
 and press Enter. The key is saved separately from settings/cache, and the API
 becomes available immediately without restarting pi or configuring a chat model.
 Saved keys override environment keys. Esc cancels without changing anything.
@@ -274,24 +270,21 @@ fetches full page text via `/contents`; DeepSeek uses native Search/Fetch.
 | Standalone API | Search configuration | URL fetch |
 |---|---|---|
 | **Parallel** | Advanced (`objective` + 1–3 `search_queries`) | `urls` + optional `objective` |
+| **Octen** | Premier, dynamic, up to 10 results | `/extract` full text or focused excerpts |
 | **Keenable** | Pro, 10 results | Live GET Fetch |
 | **Exa** | Default auto, 10 results + highlights | Full-text `/contents` |
 | **Perplexity** | Standard web, 10 results; no inference model | Not supported |
 | **DeepSeek** | 10 results + content | Native `/v1/tools/fetch` |
 
-Parallel is the special top-priority mode: when its API key is enabled, the
-official schema is exposed and routing is locked to Parallel, so other provider
-fallback is intentionally disabled. Use `/web-search-api parallel` to disable
-it before selecting another provider or restoring the normal `query` / `urls`
-schema.
-
-Priority is **Parallel (when active, locked) → manual preference → Keenable → Exa → Perplexity → standalone
-DeepSeek → automatic native routing**. Fetch skips Perplexity. See [API setup,
-protocol and privacy details](docs/search-apis.md).
+Ready Parallel takes priority; otherwise ready Octen takes priority. A selected
+exclusive API is the only candidate for both phases. In normal mode, priority is
+**manual preference → Keenable → Exa → Perplexity → standalone DeepSeek → automatic
+native routing**. Fetch skips Perplexity. See
+[API setup, protocol and privacy details](docs/search-apis.md).
 
 ## Provider support
 
-Beyond the **five standalone APIs** above, keep access to **10 native provider
+Beyond the **six standalone APIs** above, keep access to **10 native provider
 classes plus Anthropic Messages**, with credential discovery and protocol-specific
 routing:
 
@@ -329,12 +322,10 @@ Provider detection follows the authenticated model's provider/API:
 5. OpenAI-compatible Responses APIs (OpenAI, Azure OpenAI, OpenAI Codex, GitHub Copilot, OpenCode)
 6. Anthropic Messages (Claude)
 
-All five standalone APIs support masked terminal login or environment-key
-fallbacks. `/web-search-api [parallel|deepseek|exa|keenable|perplexity]` manages
-their enable/disable settings. The model-facing tool uses the normal `query` /
-`urls` contract unless Parallel is active; Parallel exposes its official
-`objective` / `search_queries` / `urls` schema instead. See [dedicated API
-setup](docs/search-apis.md) and the [Exa vs Keenable integration notes](docs/search-skills.md).
+All standalone APIs support masked terminal login or environment-key fallbacks.
+Use `/web-search-api [parallel|octen|keenable|exa|perplexity|deepseek]` to manage
+them. See [dedicated API setup](docs/search-apis.md) and [search description
+notes](docs/search-skills.md).
 
 See [Providers](docs/providers.md) for request shapes, auth quirks, and URL
 support per family.
@@ -359,9 +350,9 @@ conversation model or the model-facing tool schema.
 
 A manual choice is normally a **preference, not a lock**: the standalone API or
 newest eligible native model is tried first, even after a previous failure or
-Retry-After. **Parallel is the exception:** while active, its incompatible
-schema locks both phases to Parallel and disables fallback. Errors, timeouts, or
-an unavailable non-Parallel provider still fall back to remaining candidates.
+Retry-After. **Parallel and Octen are the exceptions:** the selected exclusive
+API locks both phases and disables fallback. In normal mode errors, timeouts,
+and unavailable providers allow the remaining candidates to be tried.
 URL fetching still retries only unresolved URLs. Input validation and
 cancellation retain their existing behavior.
 
@@ -389,9 +380,8 @@ are an API-only exception: they use no inference model and need no `flash` id.
 Without an eligible model, pi-authenticated DeepSeek tools, or a standalone API,
 the tool stays hidden; it never silently upgrades to another inference-model tier.
 
-If Parallel is active, it is the sole candidate for both phases and uses the
-official schema; no other provider fallback is attempted. Otherwise, after any
-explicit provider preference, configured **Keenable → Exa → Perplexity →
+If Parallel or Octen is selected, it is the sole candidate for both phases.
+Otherwise, after any explicit provider preference, configured **Keenable → Exa → Perplexity →
 standalone DeepSeek** APIs are tried first (Fetch skips Perplexity), followed by
 this automatic ordering:
 
@@ -560,7 +550,8 @@ evidence retain their provider values. A search looks like this:
   `warnings` / `resolvedSearchType`. Provider `server_time` values and Exa
   `notices` remain available to the model.
   See [response metadata handling](docs/search-apis.md#interfaces).
-- Unknown provider fields are preserved when the result fits the size guard.
+- Most adapters preserve unknown fields when results fit the size guard. Octen
+  keeps only evidence fields and returns neutral errors instead of raw diagnostics.
 
 A final output-size guard limits model-facing results and errors to **96,000
 Unicode code points** by default. Normal-sized results retain their original
@@ -610,9 +601,8 @@ needed.
 - a dedicated search API is configured and usable (no chat model needed).
 
 For model-backed interfaces the same lightweight restriction applies to `urls`;
-standalone **Parallel, Keenable, Exa, and DeepSeek**, plus pi-authenticated
-DeepSeek native tools, expose it without a chat-model tier. When Parallel is
-active, it uses its official schema and does not fall back to other providers.
+standalone **Parallel, Octen, Keenable, Exa, and DeepSeek**, plus pi-authenticated
+DeepSeek native tools, expose it without a chat-model tier.
 
 For an unsupported current model with no compatible login or API key, the tool
 stays hidden (removed from the active tool set). The extension never calls an
@@ -717,7 +707,7 @@ npm run build
 ```
 
 `npm run build` runs the checks and tests, verifies the npm file list, and packs
-`dist/pi-better-web-search-1.0.6.tgz`. Nothing is published automatically.
+`dist/pi-better-web-search-1.0.7.tgz`. Nothing is published automatically.
 
 The test suite uses plain `.mjs` files that import the `.ts` sources directly.
 It mocks `globalThis.fetch`, uses a temporary cache file, and exercises

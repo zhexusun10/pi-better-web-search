@@ -119,9 +119,16 @@ keywords and search operators are still accepted. `urls` can be used alone to
 read known pages or verify results. Adding `query` still triggers an independent
 search, not just targeted extraction of the supplied pages.
 
-The schema structure, validation limits and adapter request bodies are unchanged.
-There is no new argument, top-level union, prompt snippet, system-prompt guideline
-or automatic research loop. Keep vendor setup commands, Python paths, hardcoded
+In the dedicated Octen schema, the tool description uses practical advice from
+its [official web search skill](https://github.com/Octen-Team/octen-skills/tree/main/skills/octen-web-search):
+write one focused question, resolve conversational references to explicit names,
+and fetch a known URL directly. When evidence is
+thin, search for the specific missing detail rather than repeating the same
+call. The guidance does not name the provider, advertise unavailable modes, or
+include setup instructions. No skill file is distributed.
+
+The normal schema and request bodies are unchanged. No top-level union, prompt
+snippet, system-prompt guideline or automatic research loop is added. Keep vendor setup commands, Python paths, hardcoded
 filters, Exa-only parameters and the full skill out of every model turn.
 
 ### Source wording behind the guidance

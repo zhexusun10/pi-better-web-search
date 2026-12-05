@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 /** Opt-in smoke test. Prints HTTP status/response shape only; never credentials.
- * npm run test:live:search-apis -- [perplexity|keenable|exa|parallel|all]
+ * npm run test:live:search-apis -- [perplexity|keenable|exa|parallel|octen|all]
  * Keenable uses public endpoints without a key. Only public example queries/URLs.
  */
 import { dedicatedKey } from "../lib/dedicated-config.ts";
 import { dedicatedRequest } from "../lib/providers/dedicated-http.ts";
 import { HttpError } from "../lib/providers/http.ts";
+import { octenAdapter } from "../lib/providers/octen.ts";
 
 const selection = process.argv[2] || "all";
-if (!["all", "perplexity", "keenable", "exa", "parallel"].includes(selection)) {
-  console.error("Usage: npm run test:live:search-apis -- [perplexity|keenable|exa|parallel|all]");
+if (!["all", "perplexity", "keenable", "exa", "parallel", "octen"].includes(selection)) {
+  console.error("Usage: npm run test:live:search-apis -- [perplexity|keenable|exa|parallel|octen|all]");
   process.exit(1);
 }
 
@@ -54,7 +55,35 @@ async function probe(provider, operation, url, body) {
   }
 }
 
+async function probeOcten() {
+  for (const operation of ["search", "fetch"]) {
+    status = undefined;
+    try {
+      const signal = AbortSignal.timeout(30000);
+      const results = operation === "search"
+        ? (await octenAdapter.search(null, null, "TypeScript official documentation", signal)).results
+        : (await octenAdapter.fetch(null, null, ["https://example.com"], undefined, signal)).entries.map(entry => entry.data);
+      const textField = operation === "search" ? "highlight" : "full_content";
+      const withContent = results.filter(item => typeof item?.[textField] === "string").length;
+      console.log(JSON.stringify({ provider: "octen", operation, status, shape: { count: results.length, withContent } }));
+      if (status === 200 && withContent > 0) continue;
+    } catch (error) {
+      console.log(JSON.stringify({ provider: "octen", operation, status: error instanceof HttpError ? error.status : status ?? "network-error" }));
+    }
+    process.exitCode = 1;
+    return;
+  }
+}
+
 try {
+  if (selection === "all" || selection === "octen") {
+    if (!dedicatedKey("octen")) {
+      console.log("SKIP Octen: no saved key or OCTEN_API_KEY. Use /pi-better-web-search login in pi's terminal; never paste a key into chat.");
+      if (selection === "octen") process.exitCode = 1;
+    } else {
+      await probeOcten();
+    }
+  }
   if (selection === "all" || selection === "perplexity") {
     if (!dedicatedKey("perplexity")) {
       console.log("SKIP Perplexity: no saved key or PERPLEXITY_API_KEY. Create a key at https://console.perplexity.ai and use /pi-better-web-search login in pi's terminal; never paste it into chat.");

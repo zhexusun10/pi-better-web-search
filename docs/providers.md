@@ -1,6 +1,6 @@
 # Providers
 
-Two paths, one tool: **standalone Parallel, Keenable, Exa, Perplexity and
+Two paths, one tool: **standalone Parallel, Octen, Keenable, Exa, Perplexity and
 DeepSeek APIs**, plus native model-provider search. Standalone APIs need only a
 saved/environment key; see [setup and exact requests](search-apis.md).
 
@@ -34,13 +34,13 @@ select another authenticated concrete model.
 
 ## Dedicated retrieval APIs
 
-[Parallel, DeepSeek, Perplexity, Keenable and Exa](search-apis.md) support independent
+[Parallel, Octen, DeepSeek, Perplexity, Keenable and Exa](search-apis.md) support independent
 saved terminal-login keys with environment fallbacks, without requiring a
 conversation model. Run `/pi-better-web-search login` to select a provider and
 save a key in a masked local terminal dialog. Standalone DeepSeek uses the
-official native endpoints; existing pi model-provider authentication is unchanged. Parallel is
-special: its official schema is incompatible with the normal contract, so when
-active it locks routing to Parallel and disables fallback. Perplexity uses only
+official native endpoints; existing pi model-provider authentication is unchanged.
+Parallel and Octen are exclusive modes with dedicated schemas and no fallback.
+Perplexity uses only
 `POST /search` with `search_type: "web"` (never fast), no strength/model
 parameters, and no Fetch. Keenable uses pro search and live GET Fetch, with
 optional explicitly enabled public endpoints. Exa searches with `numResults: 10`
@@ -48,10 +48,10 @@ and nested `contents.highlights: true`, and fetches URLs via `POST /contents`
 with top-level `text: true`. Exa HTTP-200 responses are checked for per-URL
 failures; only unresolved URLs proceed to fallback.
 
-Configured **Parallel (when active and locked) → Keenable → Exa → Perplexity →
-standalone DeepSeek** precede automatic model routing; explicit per-phase preferences
-still win when Parallel is disabled and fallback remains enabled for the normal
-mode. Health cooldowns reorder automatic native routes only, not the explicit or
+Ready Parallel takes precedence over ready Octen; a selected exclusive mode
+tries only that API. In normal mode, configured **Keenable → Exa → Perplexity →
+standalone DeepSeek** precede automatic model routing; explicit per-phase
+preferences still win and fallback remains enabled. Health cooldowns reorder automatic native routes only, not the explicit or
 standalone priorities. Search content
 and each fetched raw document are preserved, with known API bookkeeping omitted
 as described in [response metadata handling](search-apis.md#interfaces). These
@@ -83,6 +83,13 @@ Provider fallback and the provider picker are disabled until
 `/web-search-api parallel` disables it. See the complete request and response
 notes in [Dedicated search APIs](search-apis.md#parallel-official-advanced-search-and-extract).
 
+
+## Octen
+
+Search calls `/search-premier` with `result_type: "dynamic"`. `/extract` fetches
+known pages, using a separate optional `extract_query` to focus the excerpts.
+Only source evidence reaches the model; the terminal still shows the route.
+See [request, schema and return details](search-apis.md#octen-premier-search-and-url-extraction).
 
 ## DeepSeek
 

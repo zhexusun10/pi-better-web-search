@@ -52,11 +52,11 @@ for (const provider of LOGIN_PROVIDERS) {
         const headers = new Headers(init.headers);
         assert.equal(headers.get(provider === "perplexity" || provider === "deepseek" ? "Authorization" : "X-API-Key"), provider === "perplexity" || provider === "deepseek" ? `Bearer ${fakeKey}` : fakeKey);
         assert.equal(new URL(url).hostname, `api.${provider === "deepseek" ? "deepseek.com" : `${provider}.ai`}`);
-        return new Response(JSON.stringify({ results: [] }));
+        return Response.json(provider === "octen" ? { code: 0, data: { results: [] } } : { results: [] });
       });
       await ui.command.handler("login", ui.ctx);
       assert.equal(calls, 0, "login saves without a billable validation call");
-      assert.deepEqual(ui.menus[0].options, ["DeepSeek", "Exa", "Keenable", "Parallel", "Perplexity"]);
+      assert.deepEqual(ui.menus[0].options, ["DeepSeek", "Exa", "Keenable", "Octen", "Parallel", "Perplexity"]);
       assert.equal(savedApiKey(provider), fakeKey);
       assert.equal(dedicatedKey(provider), fakeKey);
       assert.equal(dedicatedState(provider).keySource, "saved");
@@ -228,7 +228,7 @@ test("RPC/print/no-UI login is refused instead of using an insecure plaintext fa
 
 test("credential writes preserve other providers, serialize concurrent saves and reject a corrupt store", async () => {
   await withTempCache(async () => {
-    assert.deepEqual(await Promise.all(LOGIN_PROVIDERS.map(provider => saveApiKey(provider, `${fakeKey}-${provider}`))), [true, true, true, true, true]);
+    assert.deepEqual(await Promise.all(LOGIN_PROVIDERS.map(provider => saveApiKey(provider, `${fakeKey}-${provider}`))), LOGIN_PROVIDERS.map(() => true));
     for (const provider of LOGIN_PROVIDERS) assert.equal(savedApiKey(provider), `${fakeKey}-${provider}`);
     assert.equal(await saveApiKey("exa", "unit-test-rotated"), true);
     assert.equal(savedApiKey("deepseek"), `${fakeKey}-deepseek`);

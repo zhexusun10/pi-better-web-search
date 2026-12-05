@@ -72,6 +72,7 @@ const required = [
   "lib/providers/keenable.ts",
   "lib/providers/exa.ts",
   "lib/providers/parallel.ts",
+  "lib/providers/octen.ts",
   "lib/render.ts",
   "lib/routes.ts",
   "lib/providers/deepseek.ts",

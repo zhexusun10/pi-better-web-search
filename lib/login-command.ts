@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getCredentialsPath, isValidApiKey, LOGIN_LABELS, LOGIN_PROVIDERS, savedApiKey, saveApiKey, removeApiKey, type LoginProvider } from "./credentials.ts";
+import { configuredDedicatedProviders, DEDICATED_PROVIDERS, lockedDedicatedProvider } from "./dedicated-config.ts";
 import { readProviderPreferences, writeProviderPreferences } from "./preferences.ts";
 import { clearProviderHealth } from "./health.ts";
 import { promptApiKey } from "./secret-input.ts";
@@ -12,8 +13,8 @@ const COMMAND_HELP = [
   `/${LOGIN_COMMAND_NAME} login|logout|status — manage saved API keys`,
   "/web-search-provider search — choose the preferred search provider",
   "/web-search-provider fetch — choose the preferred URL fetch provider",
-  "/web-search-api [parallel|keenable|exa|perplexity|deepseek] — enable/disable standalone APIs",
-  "Search and fetch preferences are independent. Manual preferences are tried first; automatic fallback remains enabled (unless Parallel is active, which locks priority and schema to Parallel without fallback).",
+  `/web-search-api [${DEDICATED_PROVIDERS.join("|")}] — enable/disable standalone APIs`,
+  "Search and fetch preferences are independent. Manual preferences are tried first; automatic fallback remains enabled unless Parallel or Octen locks routing to its dedicated schema. Parallel takes precedence when both are ready.",
   "Enter keys only in the hidden terminal dialog, never in a command argument.",
 ].join("\n");
 
@@ -92,11 +93,11 @@ export function registerLoginCommand(
         ctx.ui.notify(`${label}: key saved, but the API enable setting could not be saved. Fix settings permissions and retry login.`, "warning");
         return;
       }
-      if (provider === "parallel") {
-        ctx.ui.notify(`${label}: API key saved locally (not encrypted) and enabled. It takes precedence over the environment key. Provider priority is locked to Parallel with its official schema and no fallback. No validation request was sent.`, "info");
-        return;
-      }
-      ctx.ui.notify(`${label}: API key saved locally (not encrypted) and enabled. It takes precedence over the environment key. Existing provider preferences and fallback are unchanged. No validation request was sent.`, "info");
+      const locked = lockedDedicatedProvider(configuredDedicatedProviders(preferences.apis));
+      const routing = locked
+        ? `Provider priority is locked to ${LOGIN_LABELS[locked]} with its dedicated schema and no fallback.${locked !== provider ? ` Disable it with /web-search-api ${locked} to use other providers.` : ""}`
+        : "Existing provider preferences and fallback are unchanged.";
+      ctx.ui.notify(`${label}: API key saved locally (not encrypted) and enabled. It takes precedence over the environment key. ${routing} No validation request was sent.`, "info");
     },
   });
 }

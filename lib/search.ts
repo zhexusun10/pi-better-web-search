@@ -9,6 +9,7 @@ import {
   getFetchCandidates,
   getSearchCandidates,
   resolveResolutionContext,
+  resolveRoutingConfiguration,
   type Candidate,
   type ResolutionContext,
 } from "./candidates.ts";
@@ -32,10 +33,9 @@ import {
   recordProviderFailure,
 } from "./health.ts";
 import { QueryLengthError } from "./providers/types.ts";
-import { MAX_PARALLEL_SEARCH_QUERIES, MAX_URL_LENGTH, MAX_URLS } from "./schema.ts";
+import { MAX_PARALLEL_SEARCH_QUERIES, MAX_URL_LENGTH, MAX_URLS, OCTEN_MAX_QUERY_LENGTH, OCTEN_MAX_URL_LENGTH } from "./schema.ts";
 import { describeRoute, routeFor } from "./routes.ts";
-import { isParallelActive, redactDedicatedSecrets } from "./dedicated-config.ts";
-import { readProviderPreferences } from "./preferences.ts";
+import { redactDedicatedSecrets, type LockedDedicatedProvider } from "./dedicated-config.ts";
 import { allowExplicitAttempt } from "./providers/dedicated-http.ts";
 import { createAttemptSignal, markAttemptOutput } from "./attempt-timeout.ts";
 
@@ -47,7 +47,7 @@ export interface UrlValidationError {
 }
 
 export interface ParseWebSearchInputOptions {
-  parallel?: boolean;
+  lockedProvider?: LockedDedicatedProvider;
 }
 
 export type ParsedWebSearchInput =
@@ -55,6 +55,7 @@ export type ParsedWebSearchInput =
       ok: true;
       query?: string;
       objective?: string;
+      extractQuery?: string;
       searchQueries?: string[];
       urls: string[];
       urlErrors: UrlValidationError[];
@@ -91,9 +92,9 @@ function summarizeUrlErrors(errors: UrlValidationError[]): string {
   return errors.map((entry) => `${entry.url}: ${entry.error}`).join("; ");
 }
 
-export function validateUrl(value: string): string | undefined {
+export function validateUrl(value: string, maxLength = MAX_URL_LENGTH): string | undefined {
   if (value.length === 0) return "URL must not be empty";
-  if (Array.from(value).length > MAX_URL_LENGTH) return `URL is longer than ${MAX_URL_LENGTH} characters`;
+  if (Array.from(value).length > maxLength) return `URL is longer than ${maxLength} characters`;
   let parsed: URL;
   try {
     parsed = new URL(value);
@@ -110,7 +111,7 @@ export function validateUrl(value: string): string | undefined {
   return undefined;
 }
 
-function parseUrlsField(input: Record<string, unknown>):
+function parseUrlsField(input: Record<string, unknown>, maxLength = MAX_URL_LENGTH):
   | { ok: true; urls: string[]; urlErrors: UrlValidationError[] }
   | { ok: false; error: string } {
   if (input.urls !== undefined && !Array.isArray(input.urls)) {
@@ -131,7 +132,7 @@ function parseUrlsField(input: Record<string, unknown>):
   const urls: string[] = [];
   const urlErrors: UrlValidationError[] = [];
   for (const value of rawUrls as string[]) {
-    const error = validateUrl(value);
+    const error = validateUrl(value, maxLength);
     if (error) urlErrors.push({ url: value, error });
     else urls.push(value);
   }
@@ -140,14 +141,14 @@ function parseUrlsField(input: Record<string, unknown>):
 
 export function parseWebSearchInput(
   params: unknown,
-  { parallel = false }: ParseWebSearchInputOptions = {},
+  { lockedProvider }: ParseWebSearchInputOptions = {},
 ): ParsedWebSearchInput {
   if (!params || typeof params !== "object" || Array.isArray(params)) {
     return { ok: false, error: "Invalid arguments: expected an object." };
   }
 
   const input = params as Record<string, unknown>;
-  if (parallel) {
+  if (lockedProvider === "parallel") {
     const unknownKey = Object.keys(input).find(
       (key) => key !== "objective" && key !== "search_queries" && key !== "urls",
     );
@@ -221,17 +222,34 @@ export function parseWebSearchInput(
     };
   }
 
-  const unknownKey = Object.keys(input).find((key) => key !== "query" && key !== "urls");
+  const octen = lockedProvider === "octen";
+  const allowed = octen ? ["query", "urls", "extract_query"] : ["query", "urls"];
+  const unknownKey = Object.keys(input).find(key => !allowed.includes(key));
   if (unknownKey !== undefined) {
-    return { ok: false, error: `Unknown argument ${JSON.stringify(unknownKey)}. Only "query" and "urls" are supported.` };
+    const fields = octen ? '"query", "urls", and "extract_query"' : '"query" and "urls"';
+    return { ok: false, error: `Unknown argument ${JSON.stringify(unknownKey)}. Only ${fields} are supported.` };
   }
   if (input.query !== undefined && typeof input.query !== "string") {
     return { ok: false, error: '"query" must be a string.' };
   }
-  const trimmedQuery = typeof input.query === "string" ? input.query.trim() : "";
-  const query = trimmedQuery.length > 0 ? trimmedQuery : undefined;
+  const query = typeof input.query === "string" ? input.query.trim() || undefined : undefined;
+  let extractQuery: string | undefined;
+  if (octen) {
+    if (input.query !== undefined && !query) return { ok: false, error: '"query" must not be empty when provided.' };
+    if (query && Array.from(query).length > OCTEN_MAX_QUERY_LENGTH) {
+      return { ok: false, error: `"query" must be at most ${OCTEN_MAX_QUERY_LENGTH} characters.` };
+    }
+    if (input.extract_query !== undefined) {
+      extractQuery = typeof input.extract_query === "string" ? input.extract_query.trim() : "";
+      if (!extractQuery) return { ok: false, error: '"extract_query" must be a non-empty string.' };
+      if (Array.from(extractQuery).length > OCTEN_MAX_QUERY_LENGTH) {
+        return { ok: false, error: `"extract_query" must be at most ${OCTEN_MAX_QUERY_LENGTH} characters.` };
+      }
+      if (input.urls === undefined) return { ok: false, error: '"extract_query" requires "urls".' };
+    }
+  }
 
-  const parsedUrls = parseUrlsField(input);
+  const parsedUrls = parseUrlsField(input, octen ? OCTEN_MAX_URL_LENGTH : MAX_URL_LENGTH);
   if (!parsedUrls.ok) return parsedUrls;
   const { urls, urlErrors } = parsedUrls;
 
@@ -246,6 +264,7 @@ export function parseWebSearchInput(
   return {
     ok: true,
     ...(query ? { query } : {}),
+    ...(extractQuery ? { extractQuery } : {}),
     urls,
     urlErrors,
   };
@@ -680,21 +699,29 @@ export async function runWebSearch(
   ctx: ExtensionContext,
   signal?: AbortSignal,
   onUpdate?: AgentToolUpdateCallback,
+  expectedSchema?: ParseWebSearchInputOptions,
 ): Promise<AgentToolResult<WebSearchDetails>> {
-  const parallel = isParallelActive(readProviderPreferences().apis);
-  const parsed = parseWebSearchInput(params, { parallel });
+  const routing = resolveRoutingConfiguration();
+  if (expectedSchema && expectedSchema.lockedProvider !== routing.lockedProvider) {
+    // A registered exclusive schema may outlive its key or settings within a
+    // turn. Do not reinterpret its calls as requests to another provider.
+    const message = "Web search settings changed. Retry after the tool schema refreshes.";
+    return formatError(message, { attempts: [], error: message });
+  }
+  const parsed = parseWebSearchInput(params, routing);
   if (!parsed.ok) {
     return formatError(parsed.error, { attempts: [], error: parsed.error });
   }
 
   if (signal?.aborted) throw abortReason(signal);
 
-  const { query, objective, searchQueries, urls, urlErrors } = parsed;
+  const { query, objective, extractQuery, searchQueries, urls, urlErrors } = parsed;
+  const fetchQuery = routing.lockedProvider === "octen" ? extractQuery : objective ?? query;
   const searchRequested = query !== undefined;
   const validFetchRequested = urls.length > 0;
   const fetchRequested = validFetchRequested || urlErrors.length > 0;
   const attempts: WebSearchAttempt[] = [];
-  const resolution = resolveResolutionContext(ctx);
+  const resolution = resolveResolutionContext(ctx, undefined, routing);
 
   // Search and fetch fail independently. Only decide the overall outcome after
   // both requested operations have had a chance to return useful data.
@@ -722,7 +749,7 @@ export async function runWebSearch(
     const fetched = await runFetch(
       resolution,
       fetchCandidates,
-      objective ?? query,
+      fetchQuery,
       signal,
       onUpdate,
       attempts,
