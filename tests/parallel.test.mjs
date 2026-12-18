@@ -152,7 +152,7 @@ test("Parallel search fixes mode to advanced, sends objective and search_queries
     );
     assert.equal(result.isError, undefined);
     const parsed = JSON.parse(result.content[0].text);
-    assert.deepEqual(result.structuredContent, parsed);
+    assert.deepEqual(result.structuredContent, { ...parsed, searchStatus: "success" });
     assert.match(parsed.current_time, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     assert.deepEqual(parsed, { current_time: parsed.current_time, search });
     assert.deepEqual(result.details.routes, [{ phase: "search", provider: "parallel", endpoint: "/v1/search" }]);
@@ -224,6 +224,7 @@ test("Parallel extract sends urls and optional objective, matches identities, an
     assert.equal(withObjective.details.fetchFailedCount, 1);
     const output = JSON.parse(withObjective.content[0].text);
     assert.deepEqual(withObjective.structuredContent, output);
+    assert.equal(Object.hasOwn(withObjective.structuredContent, "searchStatus"), false);
     assert.equal(output.search, undefined);
     assert.deepEqual(output.fetched[0], { url: page, data: pageData });
     assert.match(output.fetched[1].error, /fetch_error, HTTP 404\): Not found with key \[REDACTED\]/);

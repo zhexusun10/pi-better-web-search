@@ -188,17 +188,27 @@ URL 失败写入 `fetched[].error`。只有请求结构非法或没有任何成�
 
 ### Pi Code Mode
 
-在 Code Mode 中，`await tools.web_search(...)` 直接返回对象。请按上表选择当前
-服务支持的输入字段。使用常规参数时，可以这样读取搜索结果。
+在 Code Mode 中，`await tools.web_search(...)` 直接返回对象。以下示例适用于
+支持 URL 抓取的常规参数模式。
 
 ```js
-const result = await tools.web_search({ query: "Node.js 发布计划" });
-return { search: result.search, truncated: result.truncated === true };
+const result = await tools.web_search({
+  query: "Node.js 发布计划",
+  urls: ["https://nodejs.org/en/about/previous-releases"],
+});
+if (result.searchStatus === "failed") {
+  return { error: result.search?.error, fetched: result.fetched, truncated: result.truncated };
+}
+return result;
 ```
 
-对象与文本中的 JSON 包含相同的数据。部分操作失败时，可检查 `search.error`
-和 `fetched[].error`。如果输出超限导致数据丢失，`truncated` 为 `true`，
-部分字段可能缺失。全部失败时，脚本可以用 `try` 和 `catch` 捕获错误。
+请求包含搜索时，Code Mode 会在 JSON 预览的基础上添加顶层字段 `searchStatus`。
+搜索成功时为 `"success"`，即使结果为空或服务商自带 `search.error` 字段。
+搜索失败但至少有一个 URL 抓取成功时为 `"failed"`。仅抓取时省略此字段。
+各 URL 的抓取错误可查看 `fetched[].error`。
+
+输出超限导致数据丢失时，`truncated` 为 `true`。即使 `search` 被省略，搜索状态
+仍然保留。全部失败时，脚本可以用 `try` 和 `catch` 捕获错误。
 
 ## 第三方专用 Search API
 

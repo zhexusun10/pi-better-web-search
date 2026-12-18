@@ -264,16 +264,17 @@ prevents a success/partial-success return.
 
 ## Output
 
-The result is a JSON wrapper:
+The text preview uses this JSON wrapper.
 
 ```ts
 {
+  current_time?: string;
   search?: {
-    error?: string; // Search failed, but another requested operation succeeded.
-    answer?: string;
+    error?: unknown; // Provider data on success, failure message on partial failure.
+    answer?: unknown;
     results?: unknown;
     citations?: unknown;
-    searchQueries?: string[];
+    searchQueries?: unknown;
     groundingMetadata?: unknown;
     urlContextMetadata?: unknown;
   };
@@ -315,10 +316,13 @@ provide pagination or retain the complete provider payload for later use.
 
 Every `web_search` registration declares the same `outputSchema`. For successful
 and partially successful calls, the formatter builds the text and
-`structuredContent` from one bounded JSON value. Code Mode receives that object
-with `truncated: true` when the guard removes data. At very small limits this
-flag can be the only field. Both views omit `current_time` if the complete
-timestamp cannot fit. Complete failures omit `structuredContent` so Pi
+`structuredContent` from one bounded JSON value. For Code Mode, the formatter
+adds `searchStatus` based on the original search and `details.searchError`.
+It reports `"success"` even if the provider supplies an `error` field, reports
+`"failed"` for a failed search with a successful fetch, and omits the field
+for fetch-only calls. This status survives truncation alongside `truncated: true`,
+even when the guard drops all preview fields. Both views omit `current_time`
+if the complete timestamp cannot fit. Complete failures omit `structuredContent` so Pi
 rejects the script call. Provider routes and attempt details stay in `details`.
 
 ## Provider adapter contract

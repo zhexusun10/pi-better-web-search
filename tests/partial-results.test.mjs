@@ -19,11 +19,13 @@ async function withProviders(patches, fn) {
   }
 }
 
-function partialOutput(result) {
+function partialOutput(result, searchStatus) {
   assert.equal(result.isError, undefined);
   assert.equal(result.details.error, undefined);
   assert.deepEqual(result.content.map(part => part.type), ["text"]);
-  assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text));
+  const preview = JSON.parse(result.content[0].text);
+  assert.equal(Object.hasOwn(preview, "searchStatus"), false);
+  assert.deepEqual(result.structuredContent, { ...preview, searchStatus });
   return result.structuredContent;
 }
 
@@ -36,7 +38,7 @@ test("search data survives all fetch providers failing, including raw unknown fi
   ], async () => {
     const ctx = createMockCtx({ model: current, availableModels: [current, deepseekModel()] });
     const result = await runWebSearch({ query: "query", urls: [page] }, ctx);
-    const output = partialOutput(result);
+    const output = partialOutput(result, "success");
     assert.deepEqual(output.search, raw);
     assert.equal(output.fetched[0].url, page);
     assert.match(output.fetched[0].error, /503.*fetch unavailable/);
@@ -57,7 +59,7 @@ test("failed search does not prevent successful URL fetch or discard its raw dat
     ["deepseek", "fetch", async () => { calls.push("fetch"); return { entries: [{ url: page, data: raw }] }; }],
   ], async () => {
     const result = await runWebSearch({ query: "query", urls: [page] }, createMockCtx({ model, availableModels: [model] }));
-    const output = partialOutput(result);
+    const output = partialOutput(result, "failed");
     assert.deepEqual(calls, ["search", "fetch"]);
     assert.match(output.search.error, /503 search service unavailable/);
     assert.deepEqual(output.fetched, [{ url: page, data: raw }]);
@@ -87,7 +89,7 @@ test("native HTTP search failure still returns a successful DeepSeek Fetch respo
       return new Response(JSON.stringify(raw));
     });
     const result = await runWebSearch({ query: "query", urls: [page] }, createMockCtx({ model, availableModels: [model] }));
-    const output = partialOutput(result);
+    const output = partialOutput(result, "failed");
     assert.deepEqual(requests, ["https://api.deepseek.com/v1/tools/search", "https://api.deepseek.com/v1/tools/fetch"]);
     assert.match(output.search.error, /503.*search outage/);
     assert.deepEqual(output.fetched, [{ url: page, data: raw }]);
@@ -103,7 +105,7 @@ test("missing search capability is reported without suppressing an independent f
     ["google", "fetch", async () => ({ entries: [{ url: page, data: { content: "page" } }] })],
   ], async () => {
     const result = await runWebSearch({ query: "query", urls: [page] }, createMockCtx({ model, availableModels: [model] }));
-    const output = partialOutput(result);
+    const output = partialOutput(result, "failed");
     assert.match(output.search.error, /No eligible search interface/);
     assert.deepEqual(output.fetched[0].data, { content: "page" });
     assert.deepEqual(result.details.attempts, []);
@@ -118,7 +120,7 @@ test("one successful URL is preserved alongside a failed search and invalid or f
     ["deepseek", "fetch", async () => ({ entries: [{ url: page, data: null }, { url: missing, error: "page blocked" }] })],
   ], async () => {
     const result = await runWebSearch({ query: "query", urls: [page, missing, "ftp://example.com/file"] }, createMockCtx({ model, availableModels: [model] }));
-    const output = partialOutput(result);
+    const output = partialOutput(result, "failed");
     assert.match(output.search.error, /search failed/);
     assert.deepEqual(output.fetched[0], { url: page, data: null });
     assert.equal(output.fetched[1].error, "page blocked");
@@ -165,7 +167,7 @@ test("large search failure messages are bounded without crowding out successful 
     ["deepseek", "fetch", async () => ({ entries: [{ url: page, data: { content: "successful page" } }] })],
   ], async () => {
     const result = await runWebSearch({ query: "query", urls: [page] }, createMockCtx({ model, availableModels: [model] }));
-    const output = partialOutput(result);
+    const output = partialOutput(result, "failed");
     assert.ok(Array.from(output.search.error).length <= 8192);
     assert.match(output.search.error, /\[truncated\]$/);
     assert.equal(output.fetched[0].data.content, "successful page");

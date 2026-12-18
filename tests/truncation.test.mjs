@@ -456,11 +456,16 @@ test("configured limits are validated at module load", async () => {
       if (expected < marker.length + 3) {
         if (expected < marker.length) assert.doesNotThrow(() => JSON.parse(text));
         else assert.equal(text, marker);
-        assert.deepEqual(result.structuredContent, { truncated: true });
+        assert.deepEqual(result.structuredContent, { searchStatus: "success", truncated: true });
+        const failed = module.formatSuccess(
+          { search: { error: "offline" }, fetched: [{ url: "https://example.com", data: "page" }] },
+          { attempts: [], searchError: "offline" },
+        );
+        assert.deepEqual(failed.structuredContent, { searchStatus: "failed", truncated: true });
       } else {
         assert.ok(text.endsWith(markerLine));
         const preview = JSON.parse(text.slice(0, -markerLine.length));
-        assert.deepEqual(result.structuredContent, { ...preview, truncated: true });
+        assert.deepEqual(result.structuredContent, { ...preview, searchStatus: "success", truncated: true });
       }
       assert.equal(result.details.truncated, true);
       const error = module.formatError("😀".repeat(expected + 20), { attempts: [] });

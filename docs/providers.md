@@ -37,7 +37,8 @@ All routes, including Parallel and Octen, use the same
 determines the input fields and the shape of the data inside `search` and
 `fetched[].data`. Dedicated APIs can return their own values for `answer`,
 `error` and `searchQueries`. Check their types before using string or array
-methods in a script.
+methods in a script. Use the top-level `searchStatus` to determine whether
+the search succeeded. A provider's own `search.error` can accompany valid results.
 
 ## Dedicated retrieval APIs
 

@@ -5,7 +5,9 @@
 - Pi Code Mode scripts can now read search results and fetched pages directly
   from `await tools.web_search(...)`. The object preserves partial successes
   and reports output loss with `truncated: true`. Search fields keep their
-  provider-specific JSON types. Complete failures reject.
+  provider-specific JSON types. Check the top-level `searchStatus` for
+  `"success"` or `"failed"` even when a provider returns its own `search.error`
+  or the preview is truncated. Fetch-only calls omit it. Complete failures reject.
   The text shown in regular tool calls is unchanged.
 - Keep the UTC timestamp whole under tight output limits. If it cannot fit,
   omit it from both the JSON preview and the Code Mode result.

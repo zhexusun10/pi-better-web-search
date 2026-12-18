@@ -9,7 +9,8 @@ export const MAX_OUTPUT_CHARS =
     ? configuredOutputLimit
     : 96_000;
 
-export type WebSearchOutput = Omit<Static<typeof WEB_SEARCH_OUTPUT_SCHEMA>, "truncated">;
+type CodeModeOutput = Static<typeof WEB_SEARCH_OUTPUT_SCHEMA>;
+export type WebSearchOutput = Omit<CodeModeOutput, "searchStatus" | "truncated">;
 
 export interface WebSearchAttempt {
   phase: "search" | "fetch";
@@ -64,11 +65,19 @@ export function formatSuccess(
   details: WebSearchDetails,
 ): AgentToolResult<WebSearchDetails> {
   const { text, value, truncated } = formatJsonWithinLimit(output, MAX_OUTPUT_CHARS);
-  // Keep the text marker outside the JSON, and expose it as a flag in Code Mode.
+  // A successful provider can supply its own search.error. Use the orchestrator's
+  // error and the original search presence, even if the preview lost all fields.
+  const searchStatus: CodeModeOutput["searchStatus"] = details.searchError !== undefined
+    ? "failed"
+    : output.search !== undefined ? "success" : undefined;
   const preview = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   return {
     content: [{ type: "text", text }],
-    structuredContent: truncated ? { ...preview, truncated: true } : preview,
+    structuredContent: {
+      ...preview,
+      ...(searchStatus !== undefined ? { searchStatus } : {}),
+      ...(truncated ? { truncated: true } : {}),
+    },
     details: truncated ? { ...details, truncated: true } : details,
   };
 }

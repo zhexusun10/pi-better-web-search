@@ -240,18 +240,28 @@ final return type.
 
 ### Pi Code Mode
 
-In Code Mode, `await tools.web_search(...)` returns an object. Use the input
-fields for the active provider shown above. For example, with the normal schema:
+In Code Mode, `await tools.web_search(...)` returns an object. This example
+uses the normal schema with URL fetching enabled.
 
 ```js
-const result = await tools.web_search({ query: "Node.js release schedule" });
-return { search: result.search, truncated: result.truncated === true };
+const result = await tools.web_search({
+  query: "Node.js release schedule",
+  urls: ["https://nodejs.org/en/about/previous-releases"],
+});
+if (result.searchStatus === "failed") {
+  return { error: result.search?.error, fetched: result.fetched, truncated: result.truncated };
+}
+return result;
 ```
 
-The object contains the same data as the JSON preview. Check `search.error`
-and `fetched[].error` when some operations failed. If the output guard removed
-data, `truncated` is true and fields may be absent. A complete failure rejects
-the call, so scripts can handle it with `try` and `catch`.
+Code Mode adds `searchStatus` to the JSON preview whenever a search was
+requested. It is `"success"` even for zero results or a provider response
+with its own `search.error`. It is `"failed"` when search failed but a URL
+fetch succeeded. Fetch-only calls omit it. Check `fetched[].error` per URL.
+
+If the output guard removes data, `truncated` is true. The status survives
+even when `search` is omitted. Complete failures reject the call and can
+be handled with `try` and `catch`.
 
 ## Dedicated search APIs
 

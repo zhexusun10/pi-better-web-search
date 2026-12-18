@@ -167,11 +167,11 @@ test("Octen submits Premier/dynamic and independent URL extraction, and only for
     const result = await tool.execute("test", { query: " versioned release notes ", urls: [page] }, undefined, undefined, ctx);
     assert.equal(result.isError, undefined);
     assert.deepEqual(paths, ["/search-premier", "/extract"]);
-    assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text));
+    const output = JSON.parse(result.content[0].text);
+    assert.deepEqual(result.structuredContent, { ...output, searchStatus: "success" });
     assert.equal(Value.Check(tool.outputSchema, result.structuredContent), true);
-    const { current_time, ...output } = result.structuredContent;
-    assert.match(current_time, /Z$/);
-    assert.deepEqual(output, { search: { results: [searchResult] }, fetched: [{ url: page, data: extracted }] });
+    assert.match(output.current_time, /Z$/);
+    assert.deepEqual(output, { current_time: output.current_time, search: { results: [searchResult] }, fetched: [{ url: page, data: extracted }] });
     assert.deepEqual(result.details.routes, [
       { phase: "search", provider: "octen", endpoint: "/search-premier" },
       { phase: "fetch", provider: "octen", endpoint: "/extract" },

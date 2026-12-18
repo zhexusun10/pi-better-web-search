@@ -27,12 +27,18 @@ test("Code Mode accepts provider fields that share names with model search metad
     const context = ctx();
     createWebSearchToolManager(pi).sync(context);
     const tool = pi.tools.get("web_search");
-    const search = { results: [], answer: null, searchQueries: [{ text: "example" }], error: { code: "empty" } };
+    const search = {
+      results: [], answer: null, searchQueries: [{ text: "example" }],
+      error: { code: "empty" }, searchStatus: "failed",
+    };
     t.mock.method(globalThis, "fetch", async () => json(search));
     const result = await tool.execute("search", { query: "example" }, undefined, undefined, context);
     assert.deepEqual(result.structuredContent.search, search);
-    assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text));
+    const preview = JSON.parse(result.content[0].text);
+    assert.equal(Object.hasOwn(preview, "searchStatus"), false);
+    assert.deepEqual(result.structuredContent, { ...preview, searchStatus: "success" });
     assert.equal(Value.Check(tool.outputSchema, result.structuredContent), true);
+    assert.equal(Value.Check(tool.outputSchema, { ...preview, searchStatus: "unknown" }), false);
   });
 });
 

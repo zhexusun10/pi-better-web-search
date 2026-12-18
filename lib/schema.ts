@@ -9,10 +9,13 @@ export const WEB_SEARCH_TOOL_NAME = "web_search";
 // shapes, and the output guard can omit fields to fit the character budget.
 export const WEB_SEARCH_OUTPUT_SCHEMA = Type.Object({
   current_time: Type.Optional(Type.String()),
+  searchStatus: Type.Optional(Type.Union([Type.Literal("success"), Type.Literal("failed")], {
+    description: "Outcome of the search, even if truncated. Omitted for fetch-only calls. A successful provider may include search.error.",
+  })),
   search: Type.Optional(Type.Object({
     // Dedicated APIs can return the same keys as model-backed searches with
     // different JSON types. Describe common values without coercing raw data.
-    error: Type.Optional(Type.Unknown({ description: "Search failure message or provider error data." })),
+    error: Type.Optional(Type.Unknown({ description: "Failure message when searchStatus is failed, otherwise provider data." })),
     answer: Type.Optional(Type.Unknown({ description: "Usually a text answer for model-backed searches." })),
     results: Type.Optional(Type.Unknown()),
     citations: Type.Optional(Type.Unknown()),
