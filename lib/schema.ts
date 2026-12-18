@@ -10,11 +10,13 @@ export const WEB_SEARCH_TOOL_NAME = "web_search";
 export const WEB_SEARCH_OUTPUT_SCHEMA = Type.Object({
   current_time: Type.Optional(Type.String()),
   search: Type.Optional(Type.Object({
-    error: Type.Optional(Type.String()),
-    answer: Type.Optional(Type.String()),
+    // Dedicated APIs can return the same keys as model-backed searches with
+    // different JSON types. Describe common values without coercing raw data.
+    error: Type.Optional(Type.Unknown({ description: "Search failure message or provider error data." })),
+    answer: Type.Optional(Type.Unknown({ description: "Usually a text answer for model-backed searches." })),
     results: Type.Optional(Type.Unknown()),
     citations: Type.Optional(Type.Unknown()),
-    searchQueries: Type.Optional(Type.Array(Type.String())),
+    searchQueries: Type.Optional(Type.Unknown({ description: "Queries issued by the provider, usually a list of strings." })),
     groundingMetadata: Type.Optional(Type.Unknown()),
     urlContextMetadata: Type.Optional(Type.Unknown()),
   }, { additionalProperties: true })),

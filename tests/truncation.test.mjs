@@ -409,6 +409,20 @@ test("array entries preserve order without extra metadata even when some are omi
   }
 });
 
+test("a truncated result keeps the complete UTC timestamp whenever it fits", () => {
+  const current_time = "2026-12-18T00:00:00Z";
+  const output = {
+    current_time,
+    search: { results: [{ url: "https://example.com", html: "X".repeat(1_000) }] },
+    fetched: [{ url: "https://example.org", data: "Y".repeat(1_000) }],
+  };
+  const minimum = chars(JSON.stringify({ current_time }) + markerLine);
+  for (let limit = 14; limit <= 150; limit++) {
+    const { value } = checkedFormat(output, limit);
+    assert.equal(value.current_time, limit >= minimum ? current_time : undefined, `limit ${limit}`);
+  }
+});
+
 test("very small budgets prioritize a complete marker when possible", () => {
   const output = { query: "large".repeat(1_000) };
   for (const limit of [1, 2, 10, 11, 12, 13, 14, 18, 19, 33, 34, 80, 100, 150]) {

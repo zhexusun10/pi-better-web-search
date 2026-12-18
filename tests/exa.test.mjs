@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { Value } from "typebox/value";
 import piBetterWebSearch, { createWebSearchToolManager } from "../extensions/index.ts";
 import { API_COMMAND_NAME } from "../lib/api-command.ts";
 import { fingerprintAvailableModels, getCachePath, readCache } from "../lib/cache.ts";
@@ -19,6 +20,21 @@ const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(d
 const ctx = () => createMockCtx({ availableModels: [] });
 const providers = candidates => candidates.map(candidate => candidate.model.provider);
 const withExa = fn => withTempCache(() => withEnv({ EXA_API_KEY: key }, fn));
+
+test("Code Mode accepts provider fields that share names with model search metadata", async (t) => {
+  await withExa(async () => {
+    const pi = createMockPi();
+    const context = ctx();
+    createWebSearchToolManager(pi).sync(context);
+    const tool = pi.tools.get("web_search");
+    const search = { results: [], answer: null, searchQueries: [{ text: "example" }], error: { code: "empty" } };
+    t.mock.method(globalThis, "fetch", async () => json(search));
+    const result = await tool.execute("search", { query: "example" }, undefined, undefined, context);
+    assert.deepEqual(result.structuredContent.search, search);
+    assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text));
+    assert.equal(Value.Check(tool.outputSchema, result.structuredContent), true);
+  });
+});
 
 test("Exa search omits API bookkeeping while preserving highlights, notices and unknown content", async (t) => {
   await withExa(async () => {

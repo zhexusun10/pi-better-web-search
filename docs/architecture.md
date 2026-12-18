@@ -317,7 +317,8 @@ Every `web_search` registration declares the same `outputSchema`. For successful
 and partially successful calls, the formatter builds the text and
 `structuredContent` from one bounded JSON value. Code Mode receives that object
 with `truncated: true` when the guard removes data. At very small limits this
-flag can be the only field. Complete failures omit `structuredContent` so Pi
+flag can be the only field. Both views omit `current_time` if the complete
+timestamp cannot fit. Complete failures omit `structuredContent` so Pi
 rejects the script call. Provider routes and attempt details stay in `details`.
 
 ## Provider adapter contract

@@ -213,7 +213,8 @@ function createFitter() {
       let fixed = 2; // braces, keys, colons and commas
       let minimums = 0;
       for (const { key, child, index } of candidates) {
-        const minimum = minimumSize(child, key);
+        // A partial timestamp is unusable as the search's UTC time anchor.
+        const minimum = root && key === "current_time" ? sizeOf(child) : minimumSize(child, key);
         const punctuation = (slots.length > 0 ? 1 : 0) + charCount(JSON.stringify(key)) + 1;
         if (fixed + punctuation + minimums + minimum > budget) continue;
         fixed += punctuation;

@@ -35,7 +35,9 @@ select another authenticated concrete model.
 All routes, including Parallel and Octen, use the same
 [Code Mode output schema](../README.md#pi-code-mode). The active provider
 determines the input fields and the shape of the data inside `search` and
-`fetched[].data`.
+`fetched[].data`. Dedicated APIs can return their own values for `answer`,
+`error` and `searchQueries`. Check their types before using string or array
+methods in a script.
 
 ## Dedicated retrieval APIs
 
