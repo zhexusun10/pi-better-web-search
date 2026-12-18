@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.8 — Expose structured search results to Pi Code Mode
 
 - Pi Code Mode scripts can now read search results and fetched pages directly
   from `await tools.web_search(...)`. The object preserves partial successes
