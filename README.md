@@ -238,6 +238,21 @@ without the `Failed: ` prefix. For combined requests, the same message is in
 below and may end with `[truncated]`. Progress uses `onUpdate`, not an additional
 final return type.
 
+### Pi Code Mode
+
+In Code Mode, `await tools.web_search(...)` returns an object. Use the input
+fields for the active provider shown above. For example, with the normal schema:
+
+```js
+const result = await tools.web_search({ query: "Node.js release schedule" });
+return { search: result.search, truncated: result.truncated === true };
+```
+
+The object contains the same data as the JSON preview. Check `search.error`
+and `fetched[].error` when some operations failed. If the output guard removed
+data, `truncated` is true and fields may be absent. A complete failure rejects
+the call, so scripts can handle it with `try` and `catch`.
+
 ## Dedicated search APIs
 
 **Already logged into official DeepSeek with pi's `/login`, or configured its key

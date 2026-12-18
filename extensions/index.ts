@@ -6,7 +6,12 @@ import {
   resolveResolutionContext,
 } from "../lib/candidates.ts";
 import type { LockedDedicatedProvider } from "../lib/dedicated-config.ts";
-import { buildWebSearchSchema, buildWebSearchToolDescription, WEB_SEARCH_TOOL_NAME } from "../lib/schema.ts";
+import {
+  buildWebSearchSchema,
+  buildWebSearchToolDescription,
+  WEB_SEARCH_OUTPUT_SCHEMA,
+  WEB_SEARCH_TOOL_NAME,
+} from "../lib/schema.ts";
 import { runWebSearch } from "../lib/search.ts";
 import { renderWebSearchCall, renderWebSearchResult } from "../lib/render.ts";
 import { registerProviderCommand } from "../lib/provider-command.ts";
@@ -29,6 +34,7 @@ export function createWebSearchToolManager(
       label: "Web Search",
       description: buildWebSearchToolDescription(schema),
       parameters: buildWebSearchSchema(schema),
+      outputSchema: WEB_SEARCH_OUTPUT_SCHEMA,
       exposure: "direct",
       defaultActive: false,
       annotations: { readOnlyHint: true, openWorldHint: true },

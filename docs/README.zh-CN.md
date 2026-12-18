@@ -186,6 +186,20 @@ URL 失败写入 `fetched[].error`。只有请求结构非法或没有任何成�
 字符保护限制，可能以 `[truncated]` 结尾。`onUpdate` 是进行中的状态，不是另一种
 最终返回类型。
 
+### Pi Code Mode
+
+在 Code Mode 中，`await tools.web_search(...)` 直接返回对象。请按上表选择当前
+服务支持的输入字段。使用常规参数时，可以这样读取搜索结果。
+
+```js
+const result = await tools.web_search({ query: "Node.js 发布计划" });
+return { search: result.search, truncated: result.truncated === true };
+```
+
+对象与文本中的 JSON 包含相同的数据。部分操作失败时，可检查 `search.error`
+和 `fetched[].error`。如果输出超限导致数据丢失，`truncated` 为 `true`，
+部分字段可能缺失。全部失败时，脚本可以用 `try` 和 `catch` 捕获错误。
+
 ## 第三方专用 Search API
 
 **已通过 pi 自带 `/login` 登录官方 DeepSeek，或在 pi 的 `models.json` 配置其 key？

@@ -14,6 +14,7 @@ function checkedFormat(output, limit) {
   if (result.truncated && limit >= marker.length + 3) {
     assert.ok(result.text.endsWith(markerLine));
     const parsed = JSON.parse(result.text.slice(0, -markerLine.length));
+    assert.deepEqual(result.value, parsed);
     return { ...result, parsed };
   }
   if (result.truncated && limit >= marker.length) {
@@ -80,6 +81,7 @@ test("compact JSON avoids truncation when only indentation exceeds the budget", 
   const result = checkedFormat(output, chars(compact));
   assert.equal(result.truncated, false);
   assert.equal(result.text, compact);
+  assert.deepEqual(result.value, output);
   assert.deepEqual(result.parsed, output);
 });
 
@@ -434,14 +436,17 @@ test("configured limits are validated at module load", async () => {
       process.env.PI_BETTER_WEB_SEARCH_MAX_CHARS = value;
       const module = await import(`../lib/format.ts?truncation-test=${value}`);
       assert.equal(module.MAX_OUTPUT_CHARS, expected);
-      const result = module.formatSuccess({ query: "x".repeat(100_000) }, { attempts: [] });
+      const result = module.formatSuccess({ search: { answer: "x".repeat(100_000) } }, { attempts: [] });
       const text = result.content[0].text;
       assert.ok(chars(text) <= expected);
-      if (expected < marker.length) assert.doesNotThrow(() => JSON.parse(text));
-      else if (expected < marker.length + 3) assert.equal(text, marker);
-      else {
+      if (expected < marker.length + 3) {
+        if (expected < marker.length) assert.doesNotThrow(() => JSON.parse(text));
+        else assert.equal(text, marker);
+        assert.deepEqual(result.structuredContent, { truncated: true });
+      } else {
         assert.ok(text.endsWith(markerLine));
-        assert.doesNotThrow(() => JSON.parse(text.slice(0, -markerLine.length)));
+        const preview = JSON.parse(text.slice(0, -markerLine.length));
+        assert.deepEqual(result.structuredContent, { ...preview, truncated: true });
       }
       assert.equal(result.details.truncated, true);
       const error = module.formatError("😀".repeat(expected + 20), { attempts: [] });

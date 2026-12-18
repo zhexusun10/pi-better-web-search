@@ -1,4 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
+import type { Static } from "typebox";
+import type { WEB_SEARCH_OUTPUT_SCHEMA } from "./schema.ts";
 import { formatJsonWithinLimit } from "./truncate-json.ts";
 
 const configuredOutputLimit = Math.floor(Number(process.env.PI_BETTER_WEB_SEARCH_MAX_CHARS));
@@ -7,24 +9,7 @@ export const MAX_OUTPUT_CHARS =
     ? configuredOutputLimit
     : 96_000;
 
-export interface WebSearchOutput {
-  current_time?: string;
-  search?: {
-    /** Search failed while another requested operation succeeded. */
-    error?: string;
-    answer?: string;
-    results?: unknown;
-    citations?: unknown;
-    searchQueries?: string[];
-    groundingMetadata?: unknown;
-    urlContextMetadata?: unknown;
-  };
-  fetched?: Array<{
-    url: string;
-    data?: unknown;
-    error?: string;
-  }>;
-}
+export type WebSearchOutput = Omit<Static<typeof WEB_SEARCH_OUTPUT_SCHEMA>, "truncated">;
 
 export interface WebSearchAttempt {
   phase: "search" | "fetch";
@@ -78,9 +63,12 @@ export function formatSuccess(
   output: WebSearchOutput,
   details: WebSearchDetails,
 ): AgentToolResult<WebSearchDetails> {
-  const { text, truncated } = formatJsonWithinLimit(output, MAX_OUTPUT_CHARS);
+  const { text, value, truncated } = formatJsonWithinLimit(output, MAX_OUTPUT_CHARS);
+  // Keep the text marker outside the JSON, and expose it as a flag in Code Mode.
+  const preview = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   return {
     content: [{ type: "text", text }],
+    structuredContent: truncated ? { ...preview, truncated: true } : preview,
     details: truncated ? { ...details, truncated: true } : details,
   };
 }

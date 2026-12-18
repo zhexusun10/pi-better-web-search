@@ -4,6 +4,28 @@ import type { LockedDedicatedProvider } from "./dedicated-config.ts";
 export type { TSchema } from "typebox";
 
 export const WEB_SEARCH_TOOL_NAME = "web_search";
+
+// All input modes return the same envelope. Providers keep their own result
+// shapes, and the output guard can omit fields to fit the character budget.
+export const WEB_SEARCH_OUTPUT_SCHEMA = Type.Object({
+  current_time: Type.Optional(Type.String()),
+  search: Type.Optional(Type.Object({
+    error: Type.Optional(Type.String()),
+    answer: Type.Optional(Type.String()),
+    results: Type.Optional(Type.Unknown()),
+    citations: Type.Optional(Type.Unknown()),
+    searchQueries: Type.Optional(Type.Array(Type.String())),
+    groundingMetadata: Type.Optional(Type.Unknown()),
+    urlContextMetadata: Type.Optional(Type.Unknown()),
+  }, { additionalProperties: true })),
+  fetched: Type.Optional(Type.Array(Type.Object({
+    url: Type.String(),
+    data: Type.Optional(Type.Unknown()),
+    error: Type.Optional(Type.String()),
+  }))),
+  truncated: Type.Optional(Type.Boolean({ description: "True when the output limit removed data." })),
+});
+
 const SEARCH_INTRO = "Search the live web and return the most relevant URLs and content.";
 const SEARCH_PURPOSE = "Use for current information, fact-checking, and documentation lookup.";
 const SEARCH_REFINEMENT = "If the evidence is insufficient or conflicting, refine the query and search again.";

@@ -23,7 +23,8 @@ function partialOutput(result) {
   assert.equal(result.isError, undefined);
   assert.equal(result.details.error, undefined);
   assert.deepEqual(result.content.map(part => part.type), ["text"]);
-  return JSON.parse(result.content[0].text);
+  assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text));
+  return result.structuredContent;
 }
 
 test("search data survives all fetch providers failing, including raw unknown fields", async () => {
@@ -135,6 +136,7 @@ test("only complete failure becomes a tool error and reports both failed operati
   ], async () => {
     const result = await runWebSearch({ query: "query", urls: [page] }, createMockCtx({ model, availableModels: [model] }));
     assert.equal(result.isError, true);
+    assert.equal(result.structuredContent, undefined, "Code Mode must reject a complete failure");
     assert.match(result.content[0].text, /^Failed: Search failed\./);
     assert.match(result.content[0].text, /search offline/);
     assert.match(result.content[0].text, /URL fetch failed/);

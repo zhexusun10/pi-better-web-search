@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Pi Code Mode scripts can now read search results and fetched pages directly
+  from `await tools.web_search(...)`. The object preserves partial successes
+  and reports output loss with `truncated: true`. Complete failures reject.
+  The text shown in regular tool calls is unchanged.
+
 ## 1.0.7 — Add Octen Premier search
 
 - Add standalone Octen Premier search (dynamic results only) and URL extraction,

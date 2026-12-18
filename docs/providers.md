@@ -32,6 +32,11 @@ Pi virtual models (`pi-virtual`) are not directly supported: their routed
 concrete model is not known to this extension. The normal fallback can still
 select another authenticated concrete model.
 
+All routes, including Parallel and Octen, use the same
+[Code Mode output schema](../README.md#pi-code-mode). The active provider
+determines the input fields and the shape of the data inside `search` and
+`fetched[].data`.
+
 ## Dedicated retrieval APIs
 
 [Parallel, Octen, DeepSeek, Perplexity, Keenable and Exa](search-apis.md) support independent

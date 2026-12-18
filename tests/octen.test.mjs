@@ -45,6 +45,10 @@ test("Octen uses a provider-neutral schema and exclusive routing; Parallel still
     const activeTool = () => pi.tools.get("web_search");
     assert.deepEqual(pi.getActiveTools(), ["web_search"]);
     assert.deepEqual(Object.keys(activeTool().parameters.properties), ["objective", "search_queries", "urls"]);
+    const { outputSchema } = activeTool();
+    assert.ok(outputSchema?.properties.search.properties.results, "Code Mode schema includes search results");
+    assert.equal(outputSchema.properties.fetched.items.properties.url.type, "string");
+    assert.equal(outputSchema.properties.truncated.type, "boolean");
     assertExclusive(ctx, "parallel");
 
     const api = pi.commands.get(API_COMMAND_NAME);
@@ -54,6 +58,7 @@ test("Octen uses a provider-neutral schema and exclusive routing; Parallel still
     assert.equal(pi.tools.size, 1);
     const { description, parameters } = activeTool();
     assert.deepEqual(Object.keys(parameters.properties), ["query", "urls", "extract_query"]);
+    assert.deepEqual(activeTool().outputSchema, outputSchema);
     assert.match(description, /self-contained question/);
     assert.match(description, /fetch it directly/);
     assert.match(description, /cite the source URLs/);
@@ -68,6 +73,7 @@ test("Octen uses a provider-neutral schema and exclusive routing; Parallel still
     ctx.ui.select = async (_title, options) => options.find(option => option.startsWith("Disable"));
     await api.handler("octen", ctx);
     assert.deepEqual(Object.keys(activeTool().parameters.properties), ["query", "urls"]);
+    assert.deepEqual(activeTool().outputSchema, outputSchema);
     assert.equal(activeTool().parameters.properties.urls.items.maxLength, MAX_URL_LENGTH);
     assert.equal(resolveResolutionContext(ctx).lockedProvider, undefined);
     assert.deepEqual(getSearchCandidates(resolveResolutionContext(ctx)).map(candidate => candidate.family), ["exa", "deepseek"]);
@@ -154,10 +160,16 @@ test("Octen submits Premier/dynamic and independent URL extraction, and only for
     });
     const ctx = createMockCtx();
     t.mock.method(ctx.modelRegistry, "getApiKeyAndHeaders", () => assert.fail("must not use chat model credentials"));
-    const result = await runWebSearch({ query: " versioned release notes ", urls: [page] }, ctx);
+    const pi = createMockPi();
+    piBetterWebSearch(pi);
+    pi.handlers.get("session_start")[0]({}, ctx);
+    const tool = pi.tools.get("web_search");
+    const result = await tool.execute("test", { query: " versioned release notes ", urls: [page] }, undefined, undefined, ctx);
     assert.equal(result.isError, undefined);
     assert.deepEqual(paths, ["/search-premier", "/extract"]);
-    const { current_time, ...output } = JSON.parse(result.content[0].text);
+    assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text));
+    assert.equal(Value.Check(tool.outputSchema, result.structuredContent), true);
+    const { current_time, ...output } = result.structuredContent;
     assert.match(current_time, /Z$/);
     assert.deepEqual(output, { search: { results: [searchResult] }, fetched: [{ url: page, data: extracted }] });
     assert.deepEqual(result.details.routes, [

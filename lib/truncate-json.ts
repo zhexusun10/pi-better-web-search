@@ -197,7 +197,7 @@ function createFitter() {
 
     if (value !== null && typeof value === "object") {
       // An object cannot be shown with only a fragment of a required identity.
-      if (!root && requiredSize(value) > budget) return Object.create(null) as JsonValue;
+      if (!root && requiredSize(value) > budget) return {};
       const entries = Object.entries(value);
       // Reserve required identifiers first, but restore the original field
       // order in the result; no provider data or array entry is re-ranked.
@@ -222,12 +222,10 @@ function createFitter() {
       }
       slots.sort((a, b) => a.index - b.index);
       allocate(slots, budget - fixed);
-      const result: { [key: string]: JsonValue } = Object.create(null);
-      for (const slot of slots) {
-        const key = slot.key!;
-        result[key] = fit(slot.value, slot.allocation, isLinkCollectionKey(key));
-      }
-      return result;
+      // Create plain JSON objects and keep even "__proto__" as a data key.
+      return Object.fromEntries(slots.map(({ key, value, allocation }) =>
+        [key!, fit(value, allocation, isLinkCollectionKey(key!))],
+      ));
     }
 
     // Parents reserve the complete serialized size for non-string scalars.
@@ -241,30 +239,31 @@ function createFitter() {
  * Preserve ordinary output exactly. If compact JSON still exceeds the limit,
  * fit its fields and array entries independently and append one marker line.
  * The JSON portion stays valid and the entire text fits within `maxChars` code
- * points. Tiny limits may only fit the marker or a minimal JSON value.
+ * points. Return the same preview for programmatic callers, using an empty
+ * object when only the marker or a minimal JSON value fits.
  */
 export function formatJsonWithinLimit(
   output: object,
   maxChars: number,
-): { text: string; truncated: boolean } {
+): { text: string; value: JsonValue; truncated: boolean } {
   if (!Number.isFinite(maxChars) || maxChars < 1) {
     throw new RangeError("The JSON output limit must be at least one character");
   }
   const limit = Math.floor(maxChars);
   const pretty = JSON.stringify(output, null, 2);
-  if (charCount(pretty) <= limit) return { text: pretty, truncated: false };
-
   // Work from the already serialized value, so JSON's handling of undefined,
   // dates and toJSON is identical even if an input object is not plain data.
   const parsed = JSON.parse(pretty) as JsonValue;
+  if (charCount(pretty) <= limit) return { text: pretty, value: parsed, truncated: false };
+
   const compact = JSON.stringify(parsed);
-  if (charCount(compact) <= limit) return { text: compact, truncated: false };
+  if (charCount(compact) <= limit) return { text: compact, value: parsed, truncated: false };
 
   // Below 14 characters there is not enough room for both an empty JSON object
   // and the marker on a new line. Prefer a complete marker whenever it fits.
   if (limit < TRUNCATION_MARKER.length + 3) {
     const text = limit >= TRUNCATION_MARKER.length ? TRUNCATION_MARKER : limit >= 2 ? "{}" : "0";
-    return { text, truncated: true };
+    return { text, value: {}, truncated: true };
   }
 
   const budget = limit - TRUNCATION_MARKER.length - 1; // newline + marker
@@ -273,5 +272,5 @@ export function formatJsonWithinLimit(
   const fitted = parsed === null || typeof parsed === "boolean" || typeof parsed === "number"
     ? {}
     : fit(parsed, budget, false, true);
-  return { text: `${JSON.stringify(fitted)}\n${TRUNCATION_MARKER}`, truncated: true };
+  return { text: `${JSON.stringify(fitted)}\n${TRUNCATION_MARKER}`, value: fitted, truncated: true };
 }
