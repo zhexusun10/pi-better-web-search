@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.9 — Shorter web_search declarations in Pi Code Mode
+
+- Remove repeated parameter guidance from all four input schemas while keeping
+  provider-specific instructions and validation rules.
+- Render the return type on one line. The schema names common search fields
+  and accepts additional provider metadata. Search and fetch results, errors,
+  and `searchStatus` are unchanged.
+
 ## 1.0.8 — Expose structured search results to Pi Code Mode
 
 - Pi Code Mode scripts can now read search results and fetched pages directly

@@ -63,8 +63,10 @@ test("Octen uses a provider-neutral schema and exclusive routing; Parallel still
     assert.match(description, /fetch it directly/);
     assert.match(description, /cite the source URLs/);
     const extractDescription = parameters.properties.extract_query.description;
-    assert.match(extractDescription, /Omit by default to read the full page/);
-    assert.match(extractDescription, /only when the user explicitly asks for excerpts/);
+    assert.match(extractDescription, /explicitly requested excerpts/);
+    assert.match(extractDescription, /requires urls/i);
+    assert.match(extractDescription, /omit.*full page/i);
+    assert.match(extractDescription, /does not search/i);
     assert.doesNotMatch(JSON.stringify({ description, parameters }), /octen|premier|dynamic|result_type|api key|\bMCP\b/i);
 
     ctx.ui.select = () => assert.fail("provider priority must be locked");

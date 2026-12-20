@@ -9,26 +9,20 @@ export const WEB_SEARCH_TOOL_NAME = "web_search";
 // shapes, and the output guard can omit fields to fit the character budget.
 export const WEB_SEARCH_OUTPUT_SCHEMA = Type.Object({
   current_time: Type.Optional(Type.String()),
-  searchStatus: Type.Optional(Type.Union([Type.Literal("success"), Type.Literal("failed")], {
-    description: "Outcome of the search, even if truncated. Omitted for fetch-only calls. A successful provider may include search.error.",
-  })),
+  searchStatus: Type.Optional(Type.Union([Type.Literal("success"), Type.Literal("failed")])),
   search: Type.Optional(Type.Object({
-    // Dedicated APIs can return the same keys as model-backed searches with
-    // different JSON types. Describe common values without coercing raw data.
-    error: Type.Optional(Type.Unknown({ description: "Failure message when searchStatus is failed, otherwise provider data." })),
-    answer: Type.Optional(Type.Unknown({ description: "Usually a text answer for model-backed searches." })),
+    // Keep common fields on one line in Code Mode. Provider metadata stays open-ended.
+    answer: Type.Optional(Type.Unknown()),
     results: Type.Optional(Type.Unknown()),
     citations: Type.Optional(Type.Unknown()),
-    searchQueries: Type.Optional(Type.Unknown({ description: "Queries issued by the provider, usually a list of strings." })),
-    groundingMetadata: Type.Optional(Type.Unknown()),
-    urlContextMetadata: Type.Optional(Type.Unknown()),
+    error: Type.Optional(Type.Unknown()),
   }, { additionalProperties: true })),
   fetched: Type.Optional(Type.Array(Type.Object({
     url: Type.String(),
     data: Type.Optional(Type.Unknown()),
     error: Type.Optional(Type.String()),
   }))),
-  truncated: Type.Optional(Type.Boolean({ description: "True when the output limit removed data." })),
+  truncated: Type.Optional(Type.Boolean()),
 });
 
 const SEARCH_INTRO = "Search the live web and return the most relevant URLs and content.";
@@ -68,24 +62,22 @@ export const PARALLEL_WEB_SEARCH_DESCRIPTION = [
   PARALLEL_EXTRACT_DESCRIPTION,
 ].join(" ");
 export const PARALLEL_SEARCH_OBJECTIVE_DESCRIPTION =
-  "Describe the search goal in a concise, standalone sentence. Name the key entity or topic.";
+  "Search: standalone goal, required with search_queries.";
 export const PARALLEL_EXTRACT_OBJECTIVE_DESCRIPTION =
-  "Natural-language description of what to extract from the page. For example, information about a certain method or a class in a page. If not provided, the entire page is fetched.";
+  "Fetch: optional focus.";
 export const PARALLEL_OBJECTIVE_DESCRIPTION = [
   PARALLEL_SEARCH_OBJECTIVE_DESCRIPTION,
   PARALLEL_EXTRACT_OBJECTIVE_DESCRIPTION,
 ].join(" ");
 export const PARALLEL_SEARCH_QUERIES_DESCRIPTION =
-  "Provide 1-3 keyword queries of 3-6 words each. Include the key entity or topic in every query. For multiple queries, vary names, synonyms, or angles. Do not use sentences, instructions, or site: operators.";
+  "3-6 keywords per query. Name the topic in each; vary angles. No sentences, instructions or site: operators.";
 export const PARALLEL_URLS_DESCRIPTION =
-  "The URLs to fetch content from.";
+  "HTTP/HTTPS URLs. Omit objective for full pages.";
 
-const QUERY_STYLE = "Web search query. Prefer natural language describing the needed information; include relevant time scope and source preferences.";
-const QUERY_DESCRIPTION = `${QUERY_STYLE} Providing query triggers a web search.`;
-const QUERY_WITH_URLS_DESCRIPTION =
-  `${QUERY_STYLE} Providing query triggers a separate web search, even when urls are supplied. Omit it when only fetching the supplied URLs.`;
+const QUERY_DESCRIPTION =
+  "Prefer natural language with relevant time scope and source preferences.";
 const URLS_DESCRIPTION =
-  "HTTP/HTTPS URLs to fetch (1-20). Can be used alone without query to read known pages or verify search results. Providing query as well also triggers a separate web search.";
+  "HTTP/HTTPS URLs to fetch. Use alone or add query for a separate web search.";
 
 export interface WebSearchSchemaOptions {
   allowUrls: boolean;
@@ -123,17 +115,17 @@ export function buildWebSearchSchema({ allowUrls, lockedProvider }: WebSearchSch
       query: Type.Optional(Type.String({
         minLength: 1,
         maxLength: OCTEN_MAX_QUERY_LENGTH,
-        description: "One focused web search question. Name the key entities and include relevant dates or versions. Use site:<domain>, before:YYYY-MM-DD, or after:YYYY-MM-DD only when a source or date restriction is needed. Omit query to only fetch the supplied URLs.",
+        description: "Include relevant dates or versions. Optional filters: site:<domain>, before:YYYY-MM-DD, after:YYYY-MM-DD.",
       })),
       urls: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: OCTEN_MAX_URL_LENGTH }), {
         minItems: 1,
         maxItems: MAX_URLS,
-        description: "HTTP/HTTPS URLs to read directly. Use urls alone for page content; providing query also runs a separate web search.",
+        description: URLS_DESCRIPTION,
       })),
       extract_query: Type.Optional(Type.String({
         minLength: 1,
         maxLength: OCTEN_MAX_QUERY_LENGTH,
-        description: "Omit by default to read the full page. Set with urls only when the user explicitly asks for excerpts on a specific topic. Returns excerpts instead of full page content and does not trigger a web search.",
+        description: "Topic for explicitly requested excerpts. Requires urls. Omit for full pages. Does not search.",
       })),
     }, { additionalProperties: false });
   }
@@ -145,7 +137,7 @@ export function buildWebSearchSchema({ allowUrls, lockedProvider }: WebSearchSch
   }
 
   return Type.Object({
-    query: Type.Optional(Type.String({ minLength: 1, description: QUERY_WITH_URLS_DESCRIPTION })),
+    query: Type.Optional(Type.String({ minLength: 1, description: QUERY_DESCRIPTION })),
     urls: Type.Optional(
       Type.Array(Type.String({ minLength: 1, maxLength: MAX_URL_LENGTH }), {
         minItems: 1,

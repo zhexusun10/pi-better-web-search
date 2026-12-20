@@ -178,8 +178,7 @@ test("schema is query-only or query+urls without a top-level anyOf", () => {
   assert.equal(withUrls.properties.urls.maxItems, MAX_URLS);
   assert.match(withUrls.properties.urls.description, /alone/);
   assert.match(withUrls.properties.urls.description, /query.*separate web search/);
-  assert.match(withUrls.properties.query.description, /urls/);
-  assert.match(withUrls.properties.query.description, /separate web search/);
+  assert.equal(withUrls.properties.query.description, queryOnly.properties.query.description);
 
   assert.equal(buildWebSearchToolDescription({ allowUrls: false }), WEB_SEARCH_QUERY_ONLY_DESCRIPTION);
   assert.equal(buildWebSearchToolDescription({ allowUrls: true }), WEB_SEARCH_DESCRIPTION);

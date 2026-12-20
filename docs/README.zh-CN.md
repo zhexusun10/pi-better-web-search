@@ -57,7 +57,7 @@ Agent 调用 `web_search`：普通模式使用 `query` / `urls`，选中 Paralle
 
 ## 安装，登录，开搜
 
-**源码版本 1.0.7 已发布。** [查看更新说明与下载](https://github.com/zhexusun10/pi-better-web-search/releases/tag/v1.0.7)。
+**最新源码版本：** [查看更新说明与下载](https://github.com/zhexusun10/pi-better-web-search/releases/latest)。
 npm 包会单独手动发布；体验此源码版本请按下文从 GitHub 或本地 checkout 安装。
 
 ```bash
@@ -602,7 +602,7 @@ npm run build
 ```
 
 `npm run build` 会运行检查、测试、包内容验证，并生成
-`dist/pi-better-web-search-1.0.8.tgz`。不会自动发布。
+`dist/pi-better-web-search-1.0.9.tgz`。不会自动发布。
 
 测试是 `.mjs` 文件，直接导入 `.ts` 源码，mock `globalThis.fetch`，使用临时缓存
 目录。详见 [测试](testing.md) 和 [发布](publishing.md)。

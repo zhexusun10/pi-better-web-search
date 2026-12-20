@@ -7,6 +7,7 @@ import {
   MAX_URL_LENGTH,
   MAX_URLS,
   WEB_SEARCH_DESCRIPTION,
+  WEB_SEARCH_OUTPUT_SCHEMA,
   WEB_SEARCH_QUERY_ONLY_DESCRIPTION,
 } from "../lib/schema.ts";
 import { parseWebSearchInput, runWebSearch, validateUrl } from "../lib/search.ts";
@@ -20,7 +21,6 @@ test("query-only schema never advertises unavailable URL or fetch operations", (
   assert.deepEqual(Object.keys(schema.properties), ["query"]);
   assert.deepEqual(schema.required, ["query"]);
   assert.equal(schema.additionalProperties, false);
-  assert.match(schema.properties.query.description, /triggers a web search/);
   assert.doesNotMatch(schema.properties.query.description, /\burls?\b|fetch|omit/i);
   assert.equal(Value.Check(schema, { query: "search" }), true);
   assert.equal(Value.Check(schema, { urls: [page] }), false);
@@ -32,10 +32,8 @@ test("URL-capable descriptions distinguish independent search from URL-only fetc
   assert.deepEqual(Object.keys(schema.properties), ["query", "urls"]);
   assert.equal(schema.required, undefined);
   assert.equal(schema.additionalProperties, false);
-  assert.match(schema.properties.query.description, /separate web search/);
-  assert.match(schema.properties.query.description, /Omit it when only fetching the supplied URLs\./);
   assert.match(schema.properties.urls.description, /HTTP\/HTTPS/);
-  assert.match(schema.properties.urls.description, /alone without query/);
+  assert.match(schema.properties.urls.description, /fetch.*alone/i);
   assert.match(schema.properties.urls.description, /query.*separate web search/);
   assert.equal(schema.properties.urls.items.minLength, 1);
   assert.equal(schema.properties.urls.items.maxLength, MAX_URL_LENGTH);
@@ -84,9 +82,8 @@ test("query guidance prefers natural language without imposing brevity or a glob
   for (const allowUrls of [false, true]) {
     const schema = buildWebSearchSchema({ allowUrls });
     const description = schema.properties.query.description;
-    assert.match(description, /^Web search query\./);
     assert.doesNotMatch(description, /\bconcise\b/i);
-    assert.match(description, /Prefer natural language describing the needed information/);
+    assert.match(description, /Prefer natural language/);
     assert.match(description, /relevant time scope and source preferences/);
     assert.doesNotMatch(description, /128|4096|must use natural language/i);
     assert.equal(schema.properties.query.maxLength, undefined);
@@ -95,7 +92,18 @@ test("query guidance prefers natural language without imposing brevity or a glob
       assert.equal(parseWebSearchInput({ query }).query, query);
     }
   }
-  assert.match(buildWebSearchSchema({ allowUrls: true }).properties.urls.description, /read known pages or verify search results/);
+});
+
+test("Code Mode declares only common search fields but accepts raw provider metadata", () => {
+  const { search, searchStatus } = WEB_SEARCH_OUTPUT_SCHEMA.properties;
+  assert.deepEqual(Object.keys(search.properties).sort(), ["answer", "citations", "error", "results"]);
+  assert.equal(search.additionalProperties, true);
+  for (const field of Object.values(search.properties)) assert.equal(field.description, undefined);
+  assert.equal(searchStatus.description, undefined);
+  assert.equal(Value.Check(WEB_SEARCH_OUTPUT_SCHEMA, {
+    searchStatus: "success",
+    search: { searchQueries: ["example"], groundingMetadata: {}, urlContextMetadata: {} },
+  }), true);
 });
 
 test("schema and runtime reject unknown fields instead of silently accepting routing controls", () => {
