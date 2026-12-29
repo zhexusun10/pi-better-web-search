@@ -1,13 +1,11 @@
 import { savedApiKey } from "./credentials.ts";
 import { redactSecrets } from "./redact.ts";
 
-/** Preserve Parallel's existing priority if both exclusive APIs are ready. */
-const LOCKED_DEDICATED_PROVIDERS = ["parallel", "octen"] as const;
-export type LockedDedicatedProvider = typeof LOCKED_DEDICATED_PROVIDERS[number];
-
-/** Standalone retrieval services, not conversation model providers. */
-export const DEDICATED_PROVIDERS = [...LOCKED_DEDICATED_PROVIDERS, "keenable", "exa", "perplexity", "deepseek"] as const;
+/** Default order for standalone search, URL fetching and configuration menus. */
+export const DEDICATED_PROVIDERS = ["octen", "perplexity", "parallel", "keenable", "exa", "deepseek"] as const;
 export type DedicatedProvider = typeof DEDICATED_PROVIDERS[number];
+const EXCLUSIVE_PROVIDERS = ["octen", "perplexity", "parallel", "keenable", "exa"] as const satisfies readonly DedicatedProvider[];
+export type LockedDedicatedProvider = typeof EXCLUSIVE_PROVIDERS[number];
 export type DedicatedSettings = Partial<Record<DedicatedProvider, boolean>> & {
   /** Login did not consent to anonymous access if the saved key disappears. */
   keenableKeyRequired?: boolean;
@@ -17,7 +15,7 @@ export const DEDICATED_INFO = {
   parallel: { name: "Parallel Search", env: "PARALLEL_API_KEY", setup: "https://platform.parallel.ai", baseUrl: "https://api.parallel.ai", fetch: true },
   octen: { name: "Octen Search", env: "OCTEN_API_KEY", setup: "https://octen.ai/platform/api-keys", baseUrl: "https://api.octen.ai", fetch: true },
   deepseek: { name: "DeepSeek Search/Fetch", env: "DEEPSEEK_API_KEY", setup: "https://platform.deepseek.com/api_keys", baseUrl: "https://api.deepseek.com", fetch: true },
-  perplexity: { name: "Perplexity Search", env: "PERPLEXITY_API_KEY", setup: "https://console.perplexity.ai", baseUrl: "https://api.perplexity.ai", fetch: false },
+  perplexity: { name: "Perplexity Search", env: "PERPLEXITY_API_KEY", setup: "https://console.perplexity.ai", baseUrl: "https://api.perplexity.ai", fetch: true },
   keenable: { name: "Keenable", env: "KEENABLE_API_KEY", setup: "https://docs.keenable.ai/api-keys", baseUrl: "https://api.keenable.ai", fetch: true },
   exa: { name: "Exa Search", env: "EXA_API_KEY", setup: "https://dashboard.exa.ai/api-keys", baseUrl: "https://api.exa.ai", fetch: true },
 } as const;
@@ -42,8 +40,20 @@ export function dedicatedState(provider: DedicatedProvider, settings: DedicatedS
   return { enabled, hasKey, keySource, available: enabled && (hasKey || keyless), keyless };
 }
 
-export function lockedDedicatedProvider(available: readonly DedicatedProvider[]): LockedDedicatedProvider | undefined {
-  return LOCKED_DEDICATED_PROVIDERS.find(provider => available.includes(provider));
+export function isExclusiveProvider(provider: string | undefined): provider is LockedDedicatedProvider {
+  return EXCLUSIVE_PROVIDERS.some(id => id === provider);
+}
+
+export function lockedDedicatedProvider(
+  available: readonly DedicatedProvider[],
+  preferences?: { search?: string; fetch?: string },
+): LockedDedicatedProvider | undefined {
+  // A pin is a routing boundary, not a hint. Key loss or disabling the API
+  // must not silently send the same query or URL to another service.
+  if (isExclusiveProvider(preferences?.search)) return preferences.search;
+  if (isExclusiveProvider(preferences?.fetch)) return preferences.fetch;
+  const first = DEDICATED_PROVIDERS.find(provider => available.includes(provider));
+  return isExclusiveProvider(first) ? first : undefined;
 }
 
 export function configuredDedicatedProviders(settings: DedicatedSettings = {}): DedicatedProvider[] {

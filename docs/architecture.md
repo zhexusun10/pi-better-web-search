@@ -34,20 +34,20 @@ output guard. It does not own provider result cleanup.
 extension factory
   ├─ register web_search with defaultActive: false
   ├─ register /pi-better-web-search login|logout|status
-  ├─ register /web-search-api [parallel|octen|keenable|exa|perplexity|deepseek]
+  ├─ register /web-search-api [octen|perplexity|parallel|keenable|exa|deepseek]
   └─ register /web-search-provider [search|fetch]
 
 session_start / session_tree / model_select / before_agent_start
   └─ sync(ctx)
        ├─ resolve current candidate + authenticated available candidates
        ├─ read explicit provider preferences + success cache + available-model fingerprint
-       ├─ decide expose, allowUrls, and whether Parallel or Octen locks the schema/routing
+       ├─ decide expose, allowUrls, and whether Octen, Perplexity, Parallel, Keenable or Exa locks the schema/routing
        ├─ re-register the same tool name if the schema variant changed
        └─ add/remove web_search from the active tool set
 
 tool execute
-  ├─ snapshot routing and parse normal, Parallel or Octen inputs
-  ├─ run the selected candidate (Parallel and Octen are exclusive modes)
+  ├─ snapshot routing and parse normal, Octen, Perplexity, Parallel, Keenable or Exa inputs
+  ├─ run the selected candidate (exclusive modes disable fallback)
   ├─ run fetch candidates per URL until each URL succeeds or candidates end
   ├─ write search/fetch preferences + fingerprint on success
   └─ format raw JSON; compact or structurally truncate if the guard is exceeded
@@ -55,8 +55,8 @@ tool execute
 
 ## Terminal credentials
 
-`/pi-better-web-search login` selects Parallel, Octen, DeepSeek, Exa, Keenable or
-Perplexity and opens a local-only masked `SecretInput`. It never delegates to the
+`/pi-better-web-search login` selects Octen, Perplexity, Parallel, Keenable, Exa or
+DeepSeek and opens a local-only masked `SecretInput`. It never delegates to the
 plaintext input renderer or accepts a key argument. Login saves a literal key in the
 separate `better-web-search-auth.json` credential file (mode 0600 where
 supported, atomic locked writes, **not encryption**), enables the standalone
@@ -103,24 +103,25 @@ silently re-add it.
 
 ## Candidate ordering
 
-An explicit per-phase provider preference is inserted first when authenticated,
+In normal mode, an explicit per-phase provider preference is inserted first when authenticated,
 supported, and lightweight for inference-backed routes. This is not a filter: all automatic fallback remains
 available, and the explicit preference is tried first even after failures.
 
-Parallel and Octen have dedicated schemas. Ready Parallel takes priority; if
-it is not ready, ready Octen takes priority. The selected API is the only
-candidate for both phases; provider fallback and the preference picker are
-available only in normal mode. Parsing and candidate selection use the same
-routing snapshot.
+The default order is Octen → Perplexity → Parallel → Keenable → Exa → standalone
+DeepSeek. An explicit Octen, Perplexity, Parallel, Keenable or Exa choice in either phase
+pins both phases ahead of this order. Conflicting or unavailable pins block
+requests. Without a pin, the first ready API determines the schema.
+Parsing and candidate selection use the same routing snapshot.
 
-Configured Keenable, Exa, Perplexity, then standalone DeepSeek come next, ahead
-of current/cache hints; fetch skips Perplexity. Exa search sends
+In normal mode, configured APIs follow explicit preferences and precede
+current/cache hints for both phases. Exa search sends
 `numResults: 10` and nested `contents.highlights: true`; its `/contents` fetch
-batches URLs with top-level `text: true` and checks per-URL statuses. Only failed
-URLs continue to fallback. No new model-facing parameter or system-prompt
-guidance is introduced. Each service has one candidate; no API request sends its
-internal identity as a model name. Perplexity is search-only,
-uses standard `search_type: "web"`, and never invokes Agent/Orchestrator APIs.
+batches URLs with top-level `text: true` and checks per-URL statuses.
+Only exclusive Exa search takes a required model-written `objective`; fetch
+never receives it. Each service has one candidate; no API request sends its
+internal identity as a model name. Perplexity uses standard
+`search_type: "web"` with one to five queries. Context fetches live Markdown or
+focused highlights for `extract_query`, without invoking Agent/Orchestrator APIs.
 The original automatic model order then follows:
 
 1. The newest eligible lightweight model of the current provider.
@@ -314,10 +315,15 @@ only the marker is returned; below 11, a minimal JSON value is returned instead.
 This is a character guard, not a token or model-context limit; it does not
 provide pagination or retain the complete provider payload for later use.
 
-Every `web_search` registration declares the same `outputSchema`. For successful
-and partially successful calls, the formatter builds the text and
-`structuredContent` from one bounded JSON value. For Code Mode, the formatter
-adds `searchStatus` based on the original search and `details.searchError`.
+The `web_search` registration selects `parameters` and `outputSchema` together.
+Octen, Perplexity, Parallel, Keenable and Exa declare their own search results and page data. Normal mode
+checks common fields before accepting each search response or fetched page.
+A type mismatch follows the usual search or per-URL fallback path; additional
+provider fields pass through unchanged. Query-only mode omits `fetched`.
+Pi generates the Code Mode declaration directly from these schemas. For successful and partially
+successful calls, the formatter builds the text and `structuredContent` from one
+bounded JSON value. For Code Mode, the formatter adds `search_status` based on
+the original search and `details.searchError`.
 It reports `"success"` even if the provider supplies an `error` field, reports
 `"failed"` for a failed search with a successful fetch, and omits the field
 for fetch-only calls. This status survives truncation alongside `truncated: true`,
@@ -366,7 +372,7 @@ the abort signal and resolve credentials through `lib/auth.ts`.
 | `lib/auth.ts` | Credential resolution, header merging, env fallback |
 | `lib/cache.ts` | Preference cache and model-set fingerprint |
 | `lib/families.ts` | Provider family detection |
-| `lib/schema.ts` | Query-only and query+urls schema variants |
+| `lib/schema.ts` | Input and Code Mode output schemas for normal, query-only, and exclusive modes |
 | `lib/format.ts` | JSON wrapper, output guard, success/error results |
 | `lib/providers/` | Provider adapters, SSE reader, HTTP helpers |
 

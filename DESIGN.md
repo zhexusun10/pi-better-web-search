@@ -258,12 +258,16 @@ in `better-web-search-settings.json` independently of the success cache (overrid
 with `PI_BETTER_WEB_SEARCH_SETTINGS`). The terminal command offers separate
 search/fetch pickers and Auto to clear either preference. Cancel leaves settings
 unchanged. Fingerprint changes and fallback successes never overwrite these
-choices; unavailable preferences are ignored until eligible again. A usable
+choices; unavailable non-exclusive preferences are ignored until eligible again. A usable
 explicit preference gets the first attempt even after health failure or a prior
-Retry-After; it never excludes other fallback candidates.
+Retry-After; in shared mode it never excludes other fallback candidates.
 
-Configured Keenable → Exa → Perplexity → standalone DeepSeek come after the
-explicit preference, before native model hints. Health cooldowns reorder only
+The default API order is Octen → Perplexity → Parallel → Keenable → Exa →
+standalone DeepSeek. If the first ready API has a dedicated schema, it locks
+both phases. Manually choosing Octen, Perplexity, Parallel, Keenable or Exa for either
+phase overrides that order and locks both phases, even on loss of credentials.
+In normal mode, compatible APIs
+come after the explicit preference, before native model hints. Health cooldowns reorder only
 remaining automatic model routes, not explicit or standalone priorities. Dedicated
 APIs bypass model ranking, but retain attempt caps, fallback and Retry-After
 (the explicit preference bypasses previous Retry-After for its first request). Credentials are saved separately
@@ -312,9 +316,9 @@ data and report the search failure in `search.error`. Routing stays in
 
 ### 6.4 Deterministic fetch order
 
-If `urls` is present and URL fetching is allowed, insert the explicit fetch
+In normal mode, if `urls` is present and fetching is allowed, insert the explicit fetch
 provider preference first under the same eligibility/auth rules as search,
-then configured Keenable → Exa → standalone DeepSeek (Perplexity is search-only),
+then configured standalone DeepSeek,
 then this native automatic order:
 
 1. The newest eligible lightweight URL-capable model of the current provider.

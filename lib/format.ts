@@ -1,5 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-coding-agent";
 import type { Static } from "typebox";
+import type { ProviderFetchEntry, ProviderSearchResult } from "./providers/types.ts";
 import type { WEB_SEARCH_OUTPUT_SCHEMA } from "./schema.ts";
 import { formatJsonWithinLimit } from "./truncate-json.ts";
 
@@ -10,7 +11,12 @@ export const MAX_OUTPUT_CHARS =
     : 96_000;
 
 type CodeModeOutput = Static<typeof WEB_SEARCH_OUTPUT_SCHEMA>;
-export type WebSearchOutput = Omit<CodeModeOutput, "searchStatus" | "truncated">;
+// The formatter handles raw adapter data for all routes, not just the normal schema.
+export interface WebSearchOutput {
+  current_time: string;
+  search?: ProviderSearchResult;
+  fetched?: ProviderFetchEntry[];
+}
 
 export interface WebSearchAttempt {
   phase: "search" | "fetch";
@@ -67,7 +73,7 @@ export function formatSuccess(
   const { text, value, truncated } = formatJsonWithinLimit(output, MAX_OUTPUT_CHARS);
   // A successful provider can supply its own search.error. Use the orchestrator's
   // error and the original search presence, even if the preview lost all fields.
-  const searchStatus: CodeModeOutput["searchStatus"] = details.searchError !== undefined
+  const searchStatus: CodeModeOutput["search_status"] = details.searchError !== undefined
     ? "failed"
     : output.search !== undefined ? "success" : undefined;
   const preview = value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -75,7 +81,7 @@ export function formatSuccess(
     content: [{ type: "text", text }],
     structuredContent: {
       ...preview,
-      ...(searchStatus !== undefined ? { searchStatus } : {}),
+      ...(searchStatus !== undefined ? { search_status: searchStatus } : {}),
       ...(truncated ? { truncated: true } : {}),
     },
     details: truncated ? { ...details, truncated: true } : details,

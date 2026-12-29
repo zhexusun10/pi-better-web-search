@@ -6,7 +6,7 @@ import { runWebSearch } from "../lib/search.ts";
 import { createMockCtx, deepseekModel, openaiResponsesModel, withEnv, withTempCache } from "./helpers.mjs";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-const clean = { KEENABLE_API_KEY: "test-key", EXA_API_KEY: undefined, PERPLEXITY_API_KEY: undefined, DEEPSEEK_API_KEY: undefined };
+const clean = { KEENABLE_API_KEY: undefined, EXA_API_KEY: undefined, PERPLEXITY_API_KEY: undefined, DEEPSEEK_API_KEY: "standalone-key" };
 
 test("search and fetch allow one initial attempt plus six fallbacks", () => {
   assert.equal(SEARCH_ATTEMPT_CAP, 7);
@@ -50,7 +50,7 @@ test("missing first body bytes after headers times out and falls back", async t 
       deadlines.push(deadline);
       return deadline.signal;
     });
-    t.mock.method(globalThis, "fetch", async url => String(url).includes("keenable")
+    t.mock.method(globalThis, "fetch", async (_, init) => new Headers(init.headers).get("Authorization") === "Bearer standalone-key"
       ? new Response(new ReadableStream({ cancel() { cancelled = true; } }), { status: 200 })
       : new Response(JSON.stringify({ results: [{ title: "fallback" }] }), { status: 200 }));
     const model = deepseekModel();
@@ -77,7 +77,7 @@ test("a stalled body after initial bytes also times out and falls back", async t
       return deadline.signal;
     });
     let body;
-    t.mock.method(globalThis, "fetch", async url => String(url).includes("keenable")
+    t.mock.method(globalThis, "fetch", async (_, init) => new Headers(init.headers).get("Authorization") === "Bearer standalone-key"
       ? new Response(new ReadableStream({ start(controller) { body = controller; }, cancel() { cancelled = true; } }), { status: 200 })
       : new Response(JSON.stringify({ results: [{ title: "fallback" }] }), { status: 200 }));
     const model = deepseekModel();

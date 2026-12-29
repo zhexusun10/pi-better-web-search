@@ -56,7 +56,7 @@ for (const provider of LOGIN_PROVIDERS) {
       });
       await ui.command.handler("login", ui.ctx);
       assert.equal(calls, 0, "login saves without a billable validation call");
-      assert.deepEqual(ui.menus[0].options, ["DeepSeek", "Exa", "Keenable", "Octen", "Parallel", "Perplexity"]);
+      assert.deepEqual(ui.menus[0].options, ["Octen", "Perplexity", "Parallel", "Keenable", "Exa", "DeepSeek"]);
       assert.equal(savedApiKey(provider), fakeKey);
       assert.equal(dedicatedKey(provider), fakeKey);
       assert.equal(dedicatedState(provider).keySource, "saved");
@@ -64,8 +64,11 @@ for (const provider of LOGIN_PROVIDERS) {
       assert.equal(readProviderPreferences().search, provider);
       assert.equal(getSearchCandidates(resolveResolutionContext(ui.ctx))[0].model.provider, provider);
       assert.ok(ui.pi.getActiveTools().includes("web_search"));
-      assert.equal(!!ui.pi.tools.get("web_search").parameters.properties.urls, provider !== "perplexity");
-      const result = await runWebSearch(provider === "parallel" ? { objective: "test", search_queries: ["test"] } : { query: "test" }, ui.ctx);
+      assert.ok(ui.pi.tools.get("web_search").parameters.properties.urls);
+      const params = provider === "parallel" ? { objective: "test", search_queries: ["test"] }
+        : provider === "exa" ? { query: "test", objective: "test" }
+        : { query: "test" };
+      const result = await runWebSearch(params, ui.ctx);
       assert.equal(result.isError, undefined);
       assert.equal(calls, 1);
       assert.doesNotMatch(JSON.stringify([...ui.frames, ...ui.notifications, ...ui.menus]), /unit-test-login-secret/);
@@ -197,6 +200,7 @@ test("root/help discovers priority and API commands without opening dialogs or c
         assert.match(help, /\/web-search-provider search/);
         assert.match(help, /\/web-search-provider fetch/);
         assert.match(help, /\/web-search-api/);
+        assert.match(help, /Octen → Perplexity → Parallel → Keenable → Exa → DeepSeek/);
         assert.match(help, /automatic fallback remains enabled/);
         assert.match(help, /Enter keys only in the hidden terminal dialog/);
         assert.doesNotMatch(help, /unit-test-login-secret/);

@@ -3,6 +3,7 @@ import type {
   AgentToolUpdateCallback,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { Value } from "typebox/value";
 import {
   FETCH_ATTEMPT_CAP,
   SEARCH_ATTEMPT_CAP,
@@ -32,14 +33,29 @@ import {
   recordModelFailure,
   recordProviderFailure,
 } from "./health.ts";
-import { QueryLengthError } from "./providers/types.ts";
-import { MAX_PARALLEL_SEARCH_QUERIES, MAX_URL_LENGTH, MAX_URLS, OCTEN_MAX_QUERY_LENGTH, OCTEN_MAX_URL_LENGTH } from "./schema.ts";
+import { QueryLengthError, type ProviderSearchOptions } from "./providers/types.ts";
+import {
+  COMMON_PAGE_SCHEMA,
+  COMMON_SEARCH_SCHEMA,
+  EXA_MAX_OBJECTIVE_LENGTH,
+  EXA_MAX_URL_LENGTH,
+  KEENABLE_MAX_OBJECTIVE_LENGTH,
+  MAX_PARALLEL_SEARCH_QUERIES,
+  MAX_URL_LENGTH,
+  MAX_URLS,
+  OCTEN_MAX_EXTRACT_QUERY_LENGTH,
+  OCTEN_MAX_QUERY_LENGTH,
+  OCTEN_MAX_URL_LENGTH,
+  PERPLEXITY_MAX_EXTRACT_QUERY_LENGTH,
+  PERPLEXITY_MAX_QUERIES,
+  PERPLEXITY_MAX_QUERY_BYTES,
+} from "./schema.ts";
 import { describeRoute, routeFor } from "./routes.ts";
 import { redactDedicatedSecrets, type LockedDedicatedProvider } from "./dedicated-config.ts";
 import { allowExplicitAttempt } from "./providers/dedicated-http.ts";
-import { createAttemptSignal, markAttemptOutput } from "./attempt-timeout.ts";
+import { createAttemptSignal, markAttemptOutput, timeoutMs } from "./attempt-timeout.ts";
 
-export const DEFAULT_ATTEMPT_TIMEOUT_MS = 60_000;
+export { DEFAULT_ATTEMPT_TIMEOUT_MS } from "./attempt-timeout.ts";
 
 export interface UrlValidationError {
   url: string;
@@ -223,33 +239,74 @@ export function parseWebSearchInput(
   }
 
   const octen = lockedProvider === "octen";
-  const allowed = octen ? ["query", "urls", "extract_query"] : ["query", "urls"];
+  const perplexity = lockedProvider === "perplexity";
+  const supportsExtractQuery = octen || perplexity;
+  const exa = lockedProvider === "exa";
+  const supportsObjective = exa || lockedProvider === "keenable";
+  const allowed = supportsExtractQuery ? ["query", "urls", "extract_query"]
+    : supportsObjective ? ["query", "objective", "urls"] : ["query", "urls"];
   const unknownKey = Object.keys(input).find(key => !allowed.includes(key));
   if (unknownKey !== undefined) {
-    const fields = octen ? '"query", "urls", and "extract_query"' : '"query" and "urls"';
+    const fields = supportsExtractQuery ? '"query", "urls", and "extract_query"'
+      : supportsObjective ? '"query", "objective", and "urls"' : '"query" and "urls"';
     return { ok: false, error: `Unknown argument ${JSON.stringify(unknownKey)}. Only ${fields} are supported.` };
   }
-  if (input.query !== undefined && typeof input.query !== "string") {
-    return { ok: false, error: '"query" must be a string.' };
-  }
-  const query = typeof input.query === "string" ? input.query.trim() || undefined : undefined;
-  let extractQuery: string | undefined;
-  if (octen) {
-    if (input.query !== undefined && !query) return { ok: false, error: '"query" must not be empty when provided.' };
-    if (query && Array.from(query).length > OCTEN_MAX_QUERY_LENGTH) {
-      return { ok: false, error: `"query" must be at most ${OCTEN_MAX_QUERY_LENGTH} characters.` };
+  let query: string | undefined;
+  let searchQueries: string[] | undefined;
+  if (perplexity && input.query !== undefined) {
+    const items = Array.isArray(input.query) ? input.query : [input.query];
+    if (!items.length || items.length > PERPLEXITY_MAX_QUERIES) {
+      return { ok: false, error: `"query" must contain 1 to ${PERPLEXITY_MAX_QUERIES} queries.` };
     }
-    if (input.extract_query !== undefined) {
-      extractQuery = typeof input.extract_query === "string" ? input.extract_query.trim() : "";
-      if (!extractQuery) return { ok: false, error: '"extract_query" must be a non-empty string.' };
-      if (Array.from(extractQuery).length > OCTEN_MAX_QUERY_LENGTH) {
-        return { ok: false, error: `"extract_query" must be at most ${OCTEN_MAX_QUERY_LENGTH} characters.` };
+    const trimmed: string[] = [];
+    for (const item of items) {
+      if (typeof item !== "string" || !item.trim()) {
+        return { ok: false, error: '"query" must be a non-empty string or an array of non-empty strings.' };
       }
-      if (input.urls === undefined) return { ok: false, error: '"extract_query" requires "urls".' };
+      const text = item.trim();
+      if (Buffer.byteLength(text, "utf8") > PERPLEXITY_MAX_QUERY_BYTES) {
+        return { ok: false, error: `Each query must be at most ${PERPLEXITY_MAX_QUERY_BYTES} UTF-8 bytes.` };
+      }
+      trimmed.push(text);
     }
+    query = trimmed[0];
+    if (Array.isArray(input.query)) searchQueries = trimmed;
+  } else if (input.query !== undefined) {
+    if (typeof input.query !== "string") return { ok: false, error: '"query" must be a string.' };
+    query = input.query.trim() || undefined;
+    if (lockedProvider && !query) return { ok: false, error: '"query" must not be empty when provided.' };
+  }
+  let objective: string | undefined;
+  if (supportsObjective && input.objective !== undefined) {
+    if (typeof input.objective !== "string" || !input.objective.trim()) {
+      return { ok: false, error: '"objective" must be a non-empty string.' };
+    }
+    if (!query) return { ok: false, error: '"objective" requires "query".' };
+    // Exa asks for the model-written goal verbatim, never inferred from query.
+    objective = exa ? input.objective : input.objective.trim();
+    const maxLength = exa ? EXA_MAX_OBJECTIVE_LENGTH : KEENABLE_MAX_OBJECTIVE_LENGTH;
+    if (Array.from(objective).length > maxLength) {
+      return { ok: false, error: `"objective" must be at most ${maxLength} characters.` };
+    }
+  }
+  if (exa && query && !objective) {
+    return { ok: false, error: 'Search requires both "query" and "objective". Use "urls" alone to fetch pages.' };
+  }
+  let extractQuery: string | undefined;
+  if (octen && query && Array.from(query).length > OCTEN_MAX_QUERY_LENGTH) {
+    return { ok: false, error: `"query" must be at most ${OCTEN_MAX_QUERY_LENGTH} characters.` };
+  }
+  if (supportsExtractQuery && input.extract_query !== undefined) {
+    extractQuery = typeof input.extract_query === "string" ? input.extract_query.trim() : "";
+    if (!extractQuery) return { ok: false, error: '"extract_query" must be a non-empty string.' };
+    const maxLength = perplexity ? PERPLEXITY_MAX_EXTRACT_QUERY_LENGTH : OCTEN_MAX_EXTRACT_QUERY_LENGTH;
+    if (Array.from(extractQuery).length > maxLength) {
+      return { ok: false, error: `"extract_query" must be at most ${maxLength} characters.` };
+    }
+    if (input.urls === undefined) return { ok: false, error: '"extract_query" requires "urls".' };
   }
 
-  const parsedUrls = parseUrlsField(input, octen ? OCTEN_MAX_URL_LENGTH : MAX_URL_LENGTH);
+  const parsedUrls = parseUrlsField(input, octen ? OCTEN_MAX_URL_LENGTH : exa ? EXA_MAX_URL_LENGTH : MAX_URL_LENGTH);
   if (!parsedUrls.ok) return parsedUrls;
   const { urls, urlErrors } = parsedUrls;
 
@@ -264,18 +321,12 @@ export function parseWebSearchInput(
   return {
     ok: true,
     ...(query ? { query } : {}),
+    ...(searchQueries ? { searchQueries } : {}),
+    ...(objective ? { objective } : {}),
     ...(extractQuery ? { extractQuery } : {}),
     urls,
     urlErrors,
   };
-}
-
-function timeoutMs(): number {
-  const configured = Number(process.env.PI_BETTER_WEB_SEARCH_TIMEOUT_MS);
-  // Node rejects fractional delays; values above int32 max become 1 ms timers.
-  return Number.isInteger(configured) && configured >= 1 && configured <= 0x7FFF_FFFF
-    ? configured
-    : DEFAULT_ATTEMPT_TIMEOUT_MS;
 }
 
 function abortReason(signal: AbortSignal): unknown {
@@ -423,7 +474,7 @@ async function runSearch(
   externalSignal: AbortSignal | undefined,
   onUpdate: AgentToolUpdateCallback | undefined,
   attempts: WebSearchAttempt[],
-  searchQueries?: string[],
+  options: ProviderSearchOptions,
 ): Promise<SearchSuccess | undefined> {
   const candidates = getSearchCandidates(resolution, Infinity);
   if (candidates.length === 0) return undefined;
@@ -455,12 +506,15 @@ async function runSearch(
 
     try {
       const result = await withSignal(
-        searchQueries
-          ? candidate.adapter.search(resolution.ctx, candidate.model, query, signal, relayUpdate, searchQueries)
+        options.searchQueries || options.objective
+          ? candidate.adapter.search(resolution.ctx, candidate.model, query, signal, relayUpdate, options)
           : candidate.adapter.search(resolution.ctx, candidate.model, query, signal, relayUpdate),
         signal,
       );
       if (externalSignal?.aborted) throw abortReason(externalSignal);
+      if (!resolution.lockedProvider && !Value.Check(COMMON_SEARCH_SCHEMA, result)) {
+        throw new Error("Search provider returned an invalid result format");
+      }
       clearProviderFailure("search", candidateHealthProvider(candidate));
       clearModelFailure("search", candidateHealthProvider(candidate), candidate.model.id);
       return { candidate, result: result ?? {} };
@@ -509,6 +563,7 @@ function assignFetchEntries(
   remaining: number[],
   entries: Awaited<ReturnType<NonNullable<Candidate["adapter"]["fetch"]>>>["entries"],
   candidate: Candidate,
+  lockedProvider: LockedDedicatedProvider | undefined,
 ): { remaining: number[]; successful: number } {
   const pendingByUrl = new Map<string, number[]>();
   for (const index of remaining) {
@@ -528,6 +583,11 @@ function assignFetchEntries(
       continue;
     }
 
+    // Leave only the malformed page pending for the next fetch provider.
+    if (!lockedProvider && !Value.Check(COMMON_PAGE_SCHEMA, entry.data)) {
+      states[index].error = "Fetch provider returned invalid page data for this URL";
+      continue;
+    }
     states[index].provider = candidate;
     states[index].data = entry.data;
     states[index].error = undefined;
@@ -605,7 +665,7 @@ async function runFetch(
       );
       if (externalSignal?.aborted) throw abortReason(externalSignal);
 
-      const assigned = assignFetchEntries(states, remaining, result?.entries ?? [], candidate);
+      const assigned = assignFetchEntries(states, remaining, result?.entries ?? [], candidate, resolution.lockedProvider);
       remaining = assigned.remaining;
       if (result?.providerError) {
         const message = limitErrorMessage(result.providerError);
@@ -702,6 +762,9 @@ export async function runWebSearch(
   expectedSchema?: ParseWebSearchInputOptions,
 ): Promise<AgentToolResult<WebSearchDetails>> {
   const routing = resolveRoutingConfiguration();
+  if (routing.lockError) {
+    return formatError(routing.lockError, { attempts: [], error: routing.lockError });
+  }
   if (expectedSchema && expectedSchema.lockedProvider !== routing.lockedProvider) {
     // A registered exclusive schema may outlive its key or settings within a
     // turn. Do not reinterpret its calls as requests to another provider.
@@ -716,7 +779,8 @@ export async function runWebSearch(
   if (signal?.aborted) throw abortReason(signal);
 
   const { query, objective, extractQuery, searchQueries, urls, urlErrors } = parsed;
-  const fetchQuery = routing.lockedProvider === "octen" ? extractQuery : objective ?? query;
+  const fetchQuery = routing.lockedProvider === "parallel" ? objective
+    : routing.lockedProvider ? extractQuery : query;
   const searchRequested = query !== undefined;
   const validFetchRequested = urls.length > 0;
   const fetchRequested = validFetchRequested || urlErrors.length > 0;
@@ -730,7 +794,7 @@ export async function runWebSearch(
   let queryLengthFailure = false;
   if (searchRequested) {
     try {
-      searchSuccess = await runSearch(resolution, query, signal, onUpdate, attempts, searchQueries);
+      searchSuccess = await runSearch(resolution, query, signal, onUpdate, attempts, { searchQueries, objective });
     } catch (error) {
       if (!(error instanceof QueryLengthError)) throw error;
       searchFailure = error.message;

@@ -39,10 +39,10 @@ test("standalone provider returns remaining wait to agent both initially and dur
 });
 
 test("a healthy fallback returns results instead of asking the agent to wait", async t => {
-  await withTempCache(() => withEnv({ ...cleanKeys, KEENABLE_API_KEY: "test-key" }, async () => {
+  await withTempCache(() => withEnv({ ...cleanKeys, DEEPSEEK_API_KEY: "standalone-key" }, async () => {
     const model = deepseekModel();
     const ctx = createMockCtx({ model, availableModels: [model] });
-    t.mock.method(globalThis, "fetch", async url => String(url).includes("keenable")
+    t.mock.method(globalThis, "fetch", async (_, init) => new Headers(init.headers).get("Authorization") === "Bearer standalone-key"
       ? limited()
       : new Response(JSON.stringify({ results: [{ title: "native result" }] }), { status: 200 }));
     const result = await runWebSearch({ query: "query" }, ctx);

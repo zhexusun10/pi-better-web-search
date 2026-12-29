@@ -36,7 +36,7 @@ success cache contains only routing identities and an availability fingerprint,
 never keys or credential hashes. Saved DeepSeek keys are used for the official
 standalone endpoints, not silently sent to arbitrary configured model gateways.
 
-Search queries and requested URLs are sent to the selected provider's API. The
+Search queries, optional objectives and requested URLs go to the selected API. The
 extension has no telemetry, analytics, or third-party service of its own. It may
 use any authenticated compatible provider, so a call can incur usage on a
 provider other than the current conversation model. Review your provider
@@ -44,7 +44,7 @@ accounts and permissions before enabling the extension.
 
 Keenable public/keyless access is disabled by default and requires explicit
 terminal opt-in with privacy confirmation. Its public data policy can retain
-queries, requested URLs and results; do not send secrets or personal data.
+queries, objectives, requested URLs and results; do not send secrets or personal data.
 Supplying an invalid key never silently downgrades to public access. Adapter
 requests recheck public consent and use one credential snapshot for endpoint
 mode and headers, including after key loss/logout during combined calls or URL

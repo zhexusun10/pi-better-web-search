@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { renderToolOutputType, renderToolSample } from "@earendil-works/pi-codemode";
 import { Value } from "typebox/value";
 import {
+  buildWebSearchOutputSchema,
   buildWebSearchSchema,
   buildWebSearchToolDescription,
   MAX_URL_LENGTH,
@@ -64,6 +66,7 @@ test("both variants keep the two-parameter contract and avoid incompatible top-l
 test("tool descriptions teach evidence-aware use without advertising unavailable fetch", () => {
   const searchOnly = buildWebSearchToolDescription({ allowUrls: false });
   const withUrls = buildWebSearchToolDescription({ allowUrls: true });
+  assert.equal(buildWebSearchToolDescription({ allowUrls: true, lockedProvider: "keenable" }), WEB_SEARCH_DESCRIPTION);
   assert.notEqual(searchOnly, withUrls);
   assert.doesNotMatch(searchOnly, /\bfetch\b|specified URLs/i);
   assert.ok(withUrls.endsWith("Search excerpts may lack context; fetch relevant pages when needed to verify important details and cite the source URLs used. If the evidence is insufficient or conflicting, refine the query and search again."));
@@ -94,16 +97,92 @@ test("query guidance prefers natural language without imposing brevity or a glob
   }
 });
 
-test("Code Mode declares only common search fields but accepts raw provider metadata", () => {
-  const { search, searchStatus } = WEB_SEARCH_OUTPUT_SCHEMA.properties;
-  assert.deepEqual(Object.keys(search.properties).sort(), ["answer", "citations", "error", "results"]);
-  assert.equal(search.additionalProperties, true);
-  for (const field of Object.values(search.properties)) assert.equal(field.description, undefined);
-  assert.equal(searchStatus.description, undefined);
-  assert.equal(Value.Check(WEB_SEARCH_OUTPUT_SCHEMA, {
-    searchStatus: "success",
-    search: { searchQueries: ["example"], groundingMetadata: {}, urlContextMetadata: {} },
-  }), true);
+test("normal Code Mode declarations type common fields without closing provider objects", () => {
+  const source = { url: page, title: "Example", provider_id: 1 };
+  for (const allowUrls of [true, false]) {
+    const schema = buildWebSearchOutputSchema({ allowUrls });
+    const declaration = renderToolOutputType(schema);
+    assert.doesNotMatch(declaration, /unknown|\bany\b/);
+    assert.match(declaration, /answer\?: string \| null/);
+    assert.match(declaration, /results\?: Array<\{/);
+    assert.doesNotMatch(declaration, /highlights\?:|\btext\?:/);
+    assert.doesNotMatch(declaration, /excerpts\?:|full_content\?:/);
+    assert.doesNotMatch(declaration, /source_url\?:|markdown\?:/);
+    assert.match(declaration, /citations\?: Array<\{/);
+    assert.equal(declaration.includes("fetched?:"), allowUrls);
+    assert.equal(Value.Check(schema, {
+      search_status: "success",
+      search: {
+        answer: null, searchQueries: ["example"], groundingMetadata: {}, error: { code: "empty" },
+        results: [
+          { ...source, snippet: "text", content: "full" },
+          { action: { sources: [source], query: "example" } },
+          { content: [source], type: "web_search_tool_result" },
+          { web: { uri: page }, extra: true },
+        ],
+        citations: [source, { url_citation: source }, { segment: { text: "quote" } }],
+      },
+      ...(allowUrls ? { fetched: [{ url: page, data: { content: "body", extra: [1] } }, { url: page, data: null }] } : {}),
+    }), true);
+  }
+  for (const invalid of [
+    { search: { results: {} } }, { search: { results: [{ snippet: [1] }] } },
+    { search: { citations: true } }, { search: { answer: [] } },
+    { fetched: [{ url: page, data: { content: 42 } }] },
+  ]) assert.equal(Value.Check(WEB_SEARCH_OUTPUT_SCHEMA, invalid), false);
+});
+
+test("Pi renders provider-specific declarations with snake_case status and typed URL results", () => {
+  for (const lockedProvider of ["octen", "perplexity", "parallel", "keenable", "exa"]) {
+    const options = { allowUrls: true, lockedProvider };
+    const outputSchema = buildWebSearchOutputSchema(options);
+    const sample = renderToolSample({
+      name: "web_search", description: buildWebSearchToolDescription(options),
+      inputSchema: buildWebSearchSchema(options), outputSchema,
+    });
+    assert.match(sample, /declare const tools: \{ web_search\(args: \{/);
+    assert.match(sample, /Promise<\{\n  current_time\?: string;/);
+    assert.match(sample, /search_status\?: "success" \| "failed";/);
+    assert.match(sample, /results\?: Array<\{ .*url: string;/);
+    assert.doesNotMatch(sample, /searchStatus|\b(octen|perplexity|parallel|keenable|exa)\b/i);
+    assert.doesNotMatch(renderToolOutputType(outputSchema), /\b(unknown|any)\b/);
+    if (lockedProvider === "octen") {
+      assert.match(sample, /highlight\?: string;/);
+      assert.match(sample, /highlights\?: Array<string>;/);
+      assert.doesNotMatch(sample, /excerpts\?:/);
+    } else if (lockedProvider === "perplexity") {
+      assert.match(sample, /query\?: string \| Array<string>;/);
+      assert.match(sample, /extract_query\?: string;/);
+      assert.match(sample, /highlights\?: string;/);
+      assert.match(sample, /markdown\?: string;/);
+      assert.match(sample, /source_url\?: string;/);
+      assert.match(sample, /last_updated\?: string \| null;/);
+      assert.doesNotMatch(sample, /objective\?:|excerpts\?:/);
+    } else if (lockedProvider === "exa") {
+      assert.match(sample, /highlights\?: Array<string>;/);
+      assert.match(sample, /publishedDate\?: string \| null;/);
+      assert.match(sample, /score\?: number;/);
+      assert.match(sample, /tag\?: string;/);
+      assert.match(sample, /text\?: string;/);
+      assert.match(sample, /objective\?: string;/);
+      assert.doesNotMatch(sample, /snippet\?:|citations\?:/);
+    } else if (lockedProvider === "keenable") {
+      assert.match(sample, /snippet\?: string;/);
+      assert.match(sample, /content\?: string;/);
+      assert.match(sample, /objective\?: string;/);
+    } else {
+      assert.match(sample, /excerpts\?: Array<string>;/);
+      assert.match(sample, /full_content\?: string \| null;/);
+      assert.doesNotMatch(sample, /highlights?\?:/);
+    }
+    assert.equal(Value.Check(outputSchema, { search_status: "success", truncated: true }), true);
+    assert.equal(Value.Check(outputSchema, { search: { results: [{ title: "missing URL" }] } }), false);
+    assert.equal(Value.Check(outputSchema, { fetched: [{ url: page, data: { content: 42, full_content: 42 } }] }), false);
+  }
+  const queryOnly = buildWebSearchOutputSchema({ allowUrls: false });
+  assert.equal(queryOnly.properties.fetched, undefined);
+  assert.equal(Value.Check(queryOnly, { search_status: "success", truncated: true }), true);
+  assert.equal(Value.Check(queryOnly, { search_status: "failed" }), false);
 });
 
 test("schema and runtime reject unknown fields instead of silently accepting routing controls", () => {

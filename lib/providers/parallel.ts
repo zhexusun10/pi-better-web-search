@@ -1,5 +1,7 @@
+import { Value } from "typebox/value";
 import { dedicatedKey } from "../dedicated-config.ts";
 import { redactSecrets } from "../redact.ts";
+import { PARALLEL_PAGE_SCHEMA, PARALLEL_SEARCH_SCHEMA } from "../schema.ts";
 import { dedicatedRequest } from "./dedicated-http.ts";
 import { omitResponseMetadata } from "./response-metadata.ts";
 import type { ProviderAdapter } from "./types.ts";
@@ -48,7 +50,7 @@ export const parallelAdapter: ProviderAdapter = {
   standalone: true,
   supportsSearch: true,
   supportsUrls: true,
-  async search(_ctx, _model, query, signal, _onUpdate, searchQueries) {
+  async search(_ctx, _model, query, signal, _onUpdate, { searchQueries } = {}) {
     const objective = query.trim();
     const queries = (searchQueries ?? (objective ? [objective] : []))
       .map(item => item.trim())
@@ -66,6 +68,7 @@ export const parallelAdapter: ProviderAdapter = {
       }),
     }, signal);
     if (!Array.isArray(data.results)) throw new Error("Parallel Search returned no results array");
+    if (!Value.Check(PARALLEL_SEARCH_SCHEMA, data)) throw new Error("Parallel Search returned invalid results");
     return omitResponseMetadata(data, ["search_id", "usage", "warnings", "session_id", "metadata"]);
   },
   async fetch(_ctx, _model, urls, query, signal) {
@@ -94,6 +97,9 @@ export const parallelAdapter: ProviderAdapter = {
         const result = findByUrl(results, url);
         if (!result || (!Array.isArray(result.excerpts) && typeof result.full_content !== "string")) {
           return { url, error: "Parallel Extract returned no page content for this URL" };
+        }
+        if (!Value.Check(PARALLEL_PAGE_SCHEMA, result)) {
+          return { url, error: "Parallel Extract returned invalid page data for this URL" };
         }
         return { url, data: result };
       }),

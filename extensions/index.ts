@@ -7,9 +7,9 @@ import {
 } from "../lib/candidates.ts";
 import type { LockedDedicatedProvider } from "../lib/dedicated-config.ts";
 import {
+  buildWebSearchOutputSchema,
   buildWebSearchSchema,
   buildWebSearchToolDescription,
-  WEB_SEARCH_OUTPUT_SCHEMA,
   WEB_SEARCH_TOOL_NAME,
 } from "../lib/schema.ts";
 import { runWebSearch } from "../lib/search.ts";
@@ -34,7 +34,7 @@ export function createWebSearchToolManager(
       label: "Web Search",
       description: buildWebSearchToolDescription(schema),
       parameters: buildWebSearchSchema(schema),
-      outputSchema: WEB_SEARCH_OUTPUT_SCHEMA,
+      outputSchema: buildWebSearchOutputSchema(schema),
       exposure: "direct",
       defaultActive: false,
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -53,7 +53,7 @@ export function createWebSearchToolManager(
     const resolution = resolveResolutionContext(ctx, model);
     const expose = hasExposedCandidate(resolution);
     const allowUrls = expose && hasUrlCandidate(resolution);
-    const lockedProvider = expose ? resolution.lockedProvider : undefined;
+    const lockedProvider = resolution.lockedProvider;
     const signature = `${expose}|${allowUrls}|${lockedProvider ?? ""}`;
 
     if (signature !== lastSignature) {
@@ -91,7 +91,7 @@ export function createWebSearchToolManager(
 export default function piBetterWebSearch(pi: ExtensionAPI): void {
   const manager = createWebSearchToolManager(pi);
   manager.register(false);
-  registerProviderCommand(pi);
+  registerProviderCommand(pi, ctx => { manager.sync(ctx); });
   registerApiCommand(pi, ctx => { manager.sync(ctx); });
   registerLoginCommand(pi, ctx => { manager.sync(ctx); });
 

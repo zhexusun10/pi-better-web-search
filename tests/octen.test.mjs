@@ -7,7 +7,7 @@ import { getFetchCandidates, getSearchCandidates, resolveResolutionContext } fro
 import { readProviderPreferences, writeProviderPreferences } from "../lib/preferences.ts";
 import { PROVIDER_COMMAND_NAME } from "../lib/provider-command.ts";
 import { octenAdapter } from "../lib/providers/index.ts";
-import { buildWebSearchSchema, MAX_URL_LENGTH, OCTEN_MAX_QUERY_LENGTH, OCTEN_MAX_URL_LENGTH } from "../lib/schema.ts";
+import { buildWebSearchSchema, MAX_URL_LENGTH, OCTEN_MAX_URL_LENGTH } from "../lib/schema.ts";
 import { parseWebSearchInput, runWebSearch } from "../lib/search.ts";
 import { createMockCtx, createMockPi, deepseekModel, withEnv, withTempCache } from "./helpers.mjs";
 
@@ -31,34 +31,28 @@ function assertExclusive(ctx, provider) {
   }
 }
 
-test("Octen uses a provider-neutral schema and exclusive routing; Parallel still wins if both are ready", async () => {
-  await withOcten(() => withEnv({ PARALLEL_API_KEY: "unit-test-parallel-key" }, async () => {
+test("Octen uses a provider-neutral schema and exclusive routing; Octen outranks Parallel when both are ready", async () => {
+  await withOcten(() => withEnv({ PARALLEL_API_KEY: "unit-test-parallel-key", KEENABLE_API_KEY: "unit-test-keenable" }, async () => {
     const model = deepseekModel();
     const ctx = createMockCtx({ model, availableModels: [model] });
     ctx.hasUI = true;
     const notices = [];
     ctx.ui.notify = message => notices.push(message);
-    writeProviderPreferences({ version: 1, search: "exa", fetch: "deepseek" });
+    writeProviderPreferences({ version: 1, search: "deepseek", fetch: "deepseek" });
     const pi = createMockPi();
     piBetterWebSearch(pi);
     pi.handlers.get("session_start")[0]({}, ctx);
     const activeTool = () => pi.tools.get("web_search");
     assert.deepEqual(pi.getActiveTools(), ["web_search"]);
-    assert.deepEqual(Object.keys(activeTool().parameters.properties), ["objective", "search_queries", "urls"]);
-    const { outputSchema } = activeTool();
-    assert.ok(outputSchema?.properties.search.properties.results, "Code Mode schema includes search results");
-    assert.equal(outputSchema.properties.fetched.items.properties.url.type, "string");
-    assert.equal(outputSchema.properties.truncated.type, "boolean");
-    assertExclusive(ctx, "parallel");
+    assertExclusive(ctx, "octen");
 
     const api = pi.commands.get(API_COMMAND_NAME);
-    ctx.ui.select = async (_title, options) => options.find(option => option.startsWith("Disable"));
-    await api.handler("parallel", ctx);
-    assertExclusive(ctx, "octen");
     assert.equal(pi.tools.size, 1);
     const { description, parameters } = activeTool();
     assert.deepEqual(Object.keys(parameters.properties), ["query", "urls", "extract_query"]);
-    assert.deepEqual(activeTool().outputSchema, outputSchema);
+    const octen = activeTool().outputSchema.properties;
+    assert.equal(octen.search.properties.results.items.properties.highlight.type, "string");
+    assert.equal(octen.fetched.items.properties.data.properties.highlights.items.type, "string");
     assert.match(description, /self-contained question/);
     assert.match(description, /fetch it directly/);
     assert.match(description, /cite the source URLs/);
@@ -69,17 +63,37 @@ test("Octen uses a provider-neutral schema and exclusive routing; Parallel still
     assert.match(extractDescription, /does not search/i);
     assert.doesNotMatch(JSON.stringify({ description, parameters }), /octen|premier|dynamic|result_type|api key|\bMCP\b/i);
 
-    ctx.ui.select = () => assert.fail("provider priority must be locked");
+    ctx.ui.select = (_, choices) => choices.find(choice => choice.startsWith("Auto"));
     await pi.commands.get(PROVIDER_COMMAND_NAME).handler("search", ctx);
-    assert.match(notices.at(-1), /locked to Octen.*no fallback.*\/web-search-api octen/);
+    assert.match(notices.at(-1), /locked to Octen.*no fallback/);
     ctx.ui.select = async (_title, options) => options.find(option => option.startsWith("Disable"));
     await api.handler("octen", ctx);
+    assert.deepEqual(Object.keys(activeTool().parameters.properties), ["objective", "search_queries", "urls"]);
+    const { outputSchema } = activeTool();
+    assert.equal(outputSchema.properties.search.properties.results.items.properties.excerpts.items.type, "string");
+    assert.equal(outputSchema.properties.fetched.items.properties.data.properties.excerpts.items.type, "string");
+    assert.equal(outputSchema.properties.fetched.items.properties.url.type, "string");
+    assert.equal(outputSchema.properties.truncated.type, "boolean");
+    assertExclusive(ctx, "parallel");
+
+    await api.handler("parallel", ctx);
+    assertExclusive(ctx, "keenable");
+    assert.deepEqual(Object.keys(activeTool().parameters.properties), ["query", "objective", "urls"]);
+    assert.equal(activeTool().outputSchema.properties.fetched.items.properties.data.properties.content.type, "string");
+    assert.match(notices.at(-1), /locked to Keenable.*no fallback/);
+    await api.handler("keenable", ctx);
+    assertExclusive(ctx, "exa");
+    assert.equal(activeTool().parameters.properties.objective.maxLength, 4096);
+    assert.equal(activeTool().outputSchema.properties.fetched.items.properties.data.properties.text.type, "string");
+    await api.handler("exa", ctx);
     assert.deepEqual(Object.keys(activeTool().parameters.properties), ["query", "urls"]);
-    assert.deepEqual(activeTool().outputSchema, outputSchema);
+    const normal = activeTool().outputSchema.properties;
+    assert.equal(normal.search.properties.results.items.properties.snippet.anyOf[0].type, "string");
+    assert.equal(normal.fetched.items.properties.data.anyOf[0].properties.content.anyOf[0].type, "string");
     assert.equal(activeTool().parameters.properties.urls.items.maxLength, MAX_URL_LENGTH);
     assert.equal(resolveResolutionContext(ctx).lockedProvider, undefined);
-    assert.deepEqual(getSearchCandidates(resolveResolutionContext(ctx)).map(candidate => candidate.family), ["exa", "deepseek"]);
-    assert.equal(readProviderPreferences().search, "exa");
+    assert.deepEqual(getSearchCandidates(resolveResolutionContext(ctx)).map(candidate => candidate.family), ["deepseek"]);
+    assert.equal(readProviderPreferences().search, "deepseek");
     assert.equal(readProviderPreferences().fetch, "deepseek");
   }));
 });
@@ -104,14 +118,15 @@ test("a stale Octen tool definition cannot silently route to another provider af
 test("Octen schema and parser agree on query/URL limits and reject mode controls before discovery", async t => {
   const options = { lockedProvider: "octen" };
   const schema = buildWebSearchSchema({ allowUrls: true, ...options });
-  const query = "😀".repeat(OCTEN_MAX_QUERY_LENGTH);
+  const query = "😀".repeat(1000);
+  const extractQuery = "😀".repeat(500);
   const url = `${page}/${"x".repeat(OCTEN_MAX_URL_LENGTH - page.length - 1)}`;
-  for (const input of [{ query }, { urls: [url] }, { query, urls: [url], extract_query: query }]) {
+  for (const input of [{ query }, { urls: [url] }, { query, urls: [url], extract_query: extractQuery }]) {
     assert.equal(Value.Check(schema, input), true);
     assert.equal(parseWebSearchInput(input, options).ok, true);
   }
   for (const input of [
-    { query: `${query}😀` }, { urls: [`${url}x`] }, { urls: [page], extract_query: `${query}😀` },
+    { query: `${query}😀` }, { urls: [`${url}x`] }, { urls: [page], extract_query: `${extractQuery}😀` },
     { query, mode: "standard" }, { query, result_type: "standard" }, { query, count: 100 },
   ]) {
     assert.equal(Value.Check(schema, input), false);
@@ -128,6 +143,23 @@ test("Octen schema and parser agree on query/URL limits and reject mode controls
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /Unknown argument "result_type"/);
     assert.equal(network.mock.callCount(), 0);
+  });
+});
+
+test("Octen adapter applies separate Premier and Extract query limits before sending requests", async t => {
+  await withOcten(async () => {
+    const requests = [];
+    t.mock.method(globalThis, "fetch", async (target, init) => {
+      requests.push([new URL(target).pathname, JSON.parse(init.body).query]);
+      return Response.json(envelope([]));
+    });
+    const query = "😀".repeat(1000);
+    const focus = "😀".repeat(500);
+    await octenAdapter.search(null, null, query);
+    await octenAdapter.fetch(null, null, [page], focus);
+    await assert.rejects(octenAdapter.search(null, null, query + "x"), { actualLength: 1001, maxLength: 1000 });
+    await assert.rejects(octenAdapter.fetch(null, null, [page], focus + "x"), { actualLength: 501, maxLength: 500 });
+    assert.deepEqual(requests, [["/search-premier", query], ["/extract", focus]]);
   });
 });
 
@@ -170,7 +202,7 @@ test("Octen submits Premier/dynamic and independent URL extraction, and only for
     assert.equal(result.isError, undefined);
     assert.deepEqual(paths, ["/search-premier", "/extract"]);
     const output = JSON.parse(result.content[0].text);
-    assert.deepEqual(result.structuredContent, { ...output, searchStatus: "success" });
+    assert.deepEqual(result.structuredContent, { ...output, search_status: "success" });
     assert.equal(Value.Check(tool.outputSchema, result.structuredContent), true);
     assert.match(output.current_time, /Z$/);
     assert.deepEqual(output, { current_time: output.current_time, search: { results: [searchResult] }, fetched: [{ url: page, data: extracted }] });
@@ -218,7 +250,7 @@ test("Octen focused extract skips web search and safely reports partial, reorder
 
 test("Octen does not downgrade or fall back on HTTP or business errors and never forwards raw diagnostics", async t => {
   await withOcten(async () => {
-    writeProviderPreferences({ version: 1, search: "exa", fetch: "deepseek" });
+    writeProviderPreferences({ version: 1, search: "octen", fetch: "deepseek" });
     const model = deepseekModel();
     const paths = [];
     t.mock.method(globalThis, "fetch", async target => {

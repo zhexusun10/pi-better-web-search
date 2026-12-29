@@ -194,23 +194,23 @@ test("pi DeepSeek transport errors redact the sent registry credential after in-
   });
 });
 
-test("standalone priority and manual pi DeepSeek preferences preserve cross-provider fallback", async t => {
-  await withTempCache(() => withEnv({ EXA_API_KEY: "unit-test-exa-key" }, async () => {
+test("exclusive Perplexity overrides ordinary pi DeepSeek preferences without fallback", async t => {
+  await withTempCache(() => withEnv({ PERPLEXITY_API_KEY: "unit-test-perplexity-key" }, async () => {
     const ctx = piContext();
     let resolution = resolveResolutionContext(ctx);
-    assert.deepEqual(getSearchCandidates(resolution).map(candidate => candidate.model.provider), ["exa", "deepseek"]);
-    assert.deepEqual(getFetchCandidates(resolution).map(candidate => candidate.model.provider), ["exa", "deepseek"]);
+    assert.deepEqual(getSearchCandidates(resolution).map(candidate => candidate.model.provider), ["perplexity"]);
+    assert.deepEqual(getFetchCandidates(resolution).map(candidate => candidate.model.provider), ["perplexity"]);
     writeProviderPreferences({ version: 1, fetch: "deepseek" });
     resolution = resolveResolutionContext(ctx);
-    assert.equal(getFetchCandidates(resolution)[0].nativeTools, true);
+    assert.equal(getFetchCandidates(resolution)[0].family, "perplexity");
     const hosts = [];
     t.mock.method(globalThis, "fetch", async url => {
       hosts.push(new URL(url).hostname);
       return new URL(url).hostname === "api.deepseek.com" ? json({ error: { message: "unavailable" } }, 503)
-        : json({ results: [{ id: page, url: page, text: "fallback page" }] });
+        : json({ results: [{ url: page, status: { type: "ok" }, markdown: "fallback page" }] });
     });
     assert.equal((await runWebSearch({ urls: [page] }, ctx)).isError, undefined);
-    assert.deepEqual(hosts, ["api.deepseek.com", "api.exa.ai"]);
+    assert.deepEqual(hosts, ["api.perplexity.ai"]);
   }));
 });
 

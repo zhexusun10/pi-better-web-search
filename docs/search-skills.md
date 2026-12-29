@@ -58,25 +58,20 @@ explicitly reading it can, of course, put it into that session's context.
 Removing files does not erase content already read in an existing conversation;
 start a fresh session when that separation is required.
 
-## Keep the two-parameter contract
+## Normal and exclusive Exa contracts
 
-The model-facing tool stays `web_search({ query?, urls? })`. There is no new
-`objective`, `type`, result-count, category, domain or date parameter, and no
-system-prompt injection. The user approved these internal API choices without
-expanding the tool schema:
+Normal mode keeps `web_search({ query?, urls? })`. When Exa is first or selected manually, it
+locks both phases without fallback and exposes its own schema:
 
-- `POST /search` sends `query`, `numResults: 10` and
+- `POST /search` sends `query`, `objective`, `numResults: 10` and
   `contents: { highlights: true }`. Highlights provide token-efficient page
   excerpts; `type` remains omitted (server default `auto`).
 - `POST /contents` handles `urls` with top-level `text: true` for full-page
   context. It does not also request highlights or summaries. Per-URL statuses
-  and missing documents are handled independently for fallback.
-- The skill's agent pattern also requires a model-written `objective`, passed
-  through unchanged. This part is intentionally deferred because the user
-  requires two parameters. Do not invent an objective from the query or claim
-  that this adapter implements the complete recommended agent pattern.
-- Exa and other fetch providers can serve `urls`, independently of which
-  provider performs the search.
+  and missing documents are handled independently.
+- Following [Exa's tool guidance](https://exa.ai/docs/search/best-practices),
+  exclusive search also requires a model-written `objective` and forwards it
+  unchanged. Fetch uses only `urls`. Exa never runs in normal mode.
 
 ### Exa choices: approved and still deferred
 
@@ -85,7 +80,7 @@ expanding the tool schema:
 | `contents.highlights: true` | Adds token-efficient page excerpts without changing the tool schema | Enabled on search, explicitly approved |
 | `contents.text` | Broad page context; higher tool-result volume | Not sent |
 | `contents.summary` | Exa-side per-page LLM synthesis and extra cost | Not sent; only consider on explicit request |
-| `objective` | Broader goal, source priorities/exclusions, facts to extract; skill says the model must write it | Not sent; would require a separately approved way to provide it |
+| `objective` | Broader goal, source priorities/exclusions, facts to extract; skill says the model must write it | Required for exclusive search only |
 | `type` | Latency/depth choices: `auto`, `lite`, `deep-lite`, `deep`, `deep-reasoning` | Not sent; server `auto` |
 | `numResults` | Intentional result-count control | Explicitly set to 10 on search, as requested |
 | Category/domain filters | Hard restrictions, not mere source preferences | Not sent |
@@ -94,8 +89,7 @@ expanding the tool schema:
 | `systemPrompt` / `outputSchema` | Exa-side structured extraction/synthesis, different from pi's system prompt | Not sent |
 | `/contents` fetch adapter | Makes Exa usable for known URLs without adding a model parameter | Enabled with top-level `text: true`; inspects per-URL statuses |
 
-Search highlights and known-URL full-text fetch improve evidence without
-expanding `query` / `urls`. Do not stack highlights, text and summary. New extraction,
+Do not stack highlights, text and summary. New extraction,
 research, recurring monitoring or list-building workflows should be considered
 separately, not silently added to this generic tool.
 
@@ -129,7 +123,7 @@ include setup instructions. No skill file is distributed.
 
 The normal schema and request bodies are unchanged. No top-level union, prompt
 snippet, system-prompt guideline or automatic research loop is added. Keep vendor setup commands, Python paths, hardcoded
-filters, Exa-only parameters and the full skill out of every model turn.
+filters and the full skill out of model turns.
 
 ### Source wording behind the guidance
 
@@ -206,7 +200,9 @@ Neither reviewed vendor reference specifies a numeric maximum or required word c
 `query`. This does not establish that the remote APIs have no limits.
 
 - Exa's search reference says **objective** is "Up to 4096 characters." That
-  limit is not for `query`, and objective is not exposed in this project.
+  limit applies to the exclusive search goal, not to `query`.
+- In Keenable exclusive mode, the optional ranking `objective` accepts up to
+  1,000 Unicode code points after trimming. It requires a `query`.
 - `maxCharacters` in Exa extraction options bounds returned page content or
   highlights, not input query length.
 - Keenable's script truncates formatted **snippets** after 400 characters;

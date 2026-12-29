@@ -128,7 +128,7 @@ test("adapter registry exposes native and dedicated families with final capabili
     openai: { label: "OpenAI", search: true, urls: false, fetch: false },
     xai: { label: "xAI", search: true, urls: false, fetch: false },
     anthropic: { label: "Anthropic", search: true, urls: false, fetch: false },
-    perplexity: { label: "Perplexity Search", search: true, urls: false, fetch: false },
+    perplexity: { label: "Perplexity Search", search: true, urls: true, fetch: true },
     keenable: { label: "Keenable", search: true, urls: true, fetch: true },
     exa: { label: "Exa Search", search: true, urls: true, fetch: true },
     parallel: { label: "Parallel Search", search: true, urls: true, fetch: true },

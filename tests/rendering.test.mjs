@@ -16,6 +16,7 @@ test("terminal titles distinguish search, fetch, and combined calls", () => {
   assert.equal(render(tool.renderCall({ query: "query" }, theme)), "Web Search query");
   assert.equal(render(tool.renderCall({ urls: ["https://example.com"] }, theme)), "Web Fetch 1 URL");
   assert.equal(render(tool.renderCall({ query: "query", urls: ["a", "b"] }, theme)), "Web Search + Fetch query + 2 URLs");
+  assert.equal(render(tool.renderCall({ query: ["one", "two"], urls: ["a"] }, theme)), "Web Search + Fetch one, two + 1 URL");
   assert.equal(render(tool.renderCall({}, theme)), "Web Search / Fetch");
 });
 

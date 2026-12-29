@@ -7,6 +7,17 @@ import { HttpError, errorMessage, isAbortError, readJson, responseError, retryAf
 const backoffs = new Map<string, { until: number; status: number; message: string }>();
 const explicitAttempts = new WeakSet<AbortSignal>();
 
+// A domain-specific failure must not throttle unrelated pages or searches.
+const KEENABLE_TARGET_CODES = new Set([
+  "target_blocked", "private_url_not_allowed", "page_not_found", "content_not_extracted",
+  "target_http_error", "target_paywalled", "target_wrong_page", "target_rate_limited",
+  "target_unreachable", "target_timeout", "public_domain_requires_api_key", "public_rate_limit_domain",
+]);
+
+export function isKeenableTargetError(error: unknown): boolean {
+  return error instanceof HttpError && KEENABLE_TARGET_CODES.has(error.code ?? "");
+}
+
 /** Bypass a previous Retry-After once for an explicitly selected provider. */
 export function allowExplicitAttempt(signal: AbortSignal): void {
   explicitAttempts.add(signal);
@@ -52,7 +63,7 @@ export async function dedicatedRequest(
     if (!response.ok) {
       const error = await responseError(response, info.name, headers);
       const delay = retryAfterMs(response.headers.get("Retry-After"));
-      if (delay > 0) {
+      if (delay > 0 && !(provider === "keenable" && isKeenableTargetError(error))) {
         const until = Date.now() + delay;
         const existing = backoffs.get(identity);
         if (!existing || until > existing.until) backoffs.set(identity, { until, status: response.status, message: error.message });

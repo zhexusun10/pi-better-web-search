@@ -7,6 +7,7 @@ import {
   DEDICATED_INFO,
   DEDICATED_PROVIDERS,
   lockedDedicatedProvider,
+  isExclusiveProvider,
   type DedicatedProvider,
   type LockedDedicatedProvider,
 } from "./dedicated-config.ts";
@@ -221,7 +222,15 @@ function availableModels(ctx: ExtensionContext): Model<Api>[] {
 export function resolveRoutingConfiguration() {
   const preferences = readProviderPreferences();
   const dedicatedProviders = configuredDedicatedProviders(preferences.apis);
-  return { preferences, dedicatedProviders, lockedProvider: lockedDedicatedProvider(dedicatedProviders) };
+  const lockedProvider = lockedDedicatedProvider(dedicatedProviders, preferences);
+  let lockError: string | undefined;
+  if (isExclusiveProvider(preferences.search) && isExclusiveProvider(preferences.fetch)
+      && preferences.search !== preferences.fetch) {
+    lockError = "Conflicting exclusive providers. Select one provider or Auto with /web-search-provider.";
+  } else if (lockedProvider && !dedicatedProviders.includes(lockedProvider)) {
+    lockError = `${DEDICATED_INFO[lockedProvider].name} is locked but unavailable. Restore access or select Auto with /web-search-provider. No fallback.`;
+  }
+  return { preferences, dedicatedProviders, lockedProvider, lockError };
 }
 
 /**
@@ -232,7 +241,7 @@ export function resolveRoutingConfiguration() {
 export function resolveResolutionContext(
   ctx: ExtensionContext,
   model?: Model<Api>,
-  { preferences, dedicatedProviders, lockedProvider } = resolveRoutingConfiguration(),
+  { preferences, dedicatedProviders, lockedProvider, lockError } = resolveRoutingConfiguration(),
 ): ResolutionContext {
   const conversationModel = model ?? ctx.model;
   const current = candidateForModel(conversationModel);
@@ -253,6 +262,8 @@ export function resolveResolutionContext(
   if (piDeepSeek) available.push(piDeepSeek);
 
   for (const provider of dedicatedProviders) {
+    // Exclusive APIs never enter shared routing, even through a cached hint.
+    if (lockError || (lockedProvider ? lockedProvider !== provider : isExclusiveProvider(provider))) continue;
     available.push(dedicatedCandidate(provider));
   }
   const cache = readCache();

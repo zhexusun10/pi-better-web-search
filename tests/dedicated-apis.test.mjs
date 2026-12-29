@@ -29,7 +29,7 @@ test("Perplexity standard Search API preserves server_time and source dates whil
   await withKeys({ PERPLEXITY_API_KEY: fakePerplexity }, async () => {
     const search = {
       results: [{ title: "raw", url: page, snippet: "text", date: "2026-01-01", last_updated: "2026-01-02", extra: { id: "source-id", server_time: "page content" } }],
-      server_time: "2026-01-02T03:04:05Z",
+      server_time: "0.163s",
       unknown: [1],
     };
     const raw = { ...search, id: "search-id" };
@@ -48,21 +48,18 @@ test("Perplexity standard Search API preserves server_time and source dates whil
     assert.match(parsed.current_time, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     assert.deepEqual(parsed, { current_time: parsed.current_time, search });
     assert.deepEqual(result.details.routes, [{ phase: "search", provider: "perplexity", endpoint: "/search" }]);
-    assert.equal(perplexityAdapter.fetch, undefined);
-    assert.equal(perplexityAdapter.supportsUrls, false);
     assert.doesNotMatch(readFileSync(getCachePath(), "utf8"), /unit-test.*secret/);
   });
 });
 
-test("Perplexity alone exposes only query, independent of the conversation model", async () => {
+test("Perplexity alone exposes independent search and URL fetch", async () => {
   await withKeys({ PERPLEXITY_API_KEY: fakePerplexity }, () => {
     const pi = createMockPi();
     const result = createWebSearchToolManager(pi).sync(apiContext());
-    assert.deepEqual(result, { expose: true, allowUrls: false });
+    assert.deepEqual(result, { expose: true, allowUrls: true });
     const schema = pi.tools.get("web_search").parameters;
-    assert.equal(schema.properties.urls, undefined);
-    assert.deepEqual(schema.required, ["query"]);
-    assert.doesNotMatch(schema.properties.query.description, /fetch|\burls?\b/i);
+    assert.deepEqual(Object.keys(schema.properties), ["query", "urls", "extract_query"]);
+    assert.deepEqual(schema.required ?? [], []);
   });
 });
 
@@ -87,19 +84,17 @@ test("keyed Keenable omits search mode and search/fetch billing while preserving
       assert.equal(init.headers.get("X-API-Key"), fakeKeenable);
       assert.equal(init.headers.has("Authorization"), false);
       if (target.pathname === "/v1/search") {
-        assert.deepEqual(JSON.parse(init.body), { query: "query", mode: "pro", max_results: 10 });
+        assert.deepEqual(JSON.parse(init.body), { query: "query", objective: "Use primary sources.", mode: "pro", max_results: 10 });
         return json(rawSearch);
       }
       assert.equal(target.pathname, "/v1/fetch");
-      assert.equal(target.searchParams.get("url"), page);
-      assert.equal(target.searchParams.get("live"), "true");
-      assert.equal(target.searchParams.has("prompt"), false);
-      assert.equal(init.body, undefined);
-      return json(rawPage);
+      assert.equal(target.search, "");
+      assert.deepEqual(JSON.parse(init.body), { urls: [page], retrieval: { max_age_hours: 0 } });
+      return json({ status: "ok", results: [rawPage] });
     });
-    const result = await runWebSearch({ query: "query", urls: [page] }, apiContext());
+    const result = await runWebSearch({ query: "query", objective: " Use primary sources. ", urls: [page] }, apiContext());
     assert.equal(result.isError, undefined);
-    assert.deepEqual(methods, ["POST", "GET"]);
+    assert.deepEqual(methods, ["POST", "POST"]);
     const parsed = JSON.parse(result.content[0].text);
     assert.match(parsed.current_time, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     assert.deepEqual(parsed, { current_time: parsed.current_time, search, fetched: [{ url: page, data: document }] });
@@ -116,7 +111,12 @@ test("Keenable public access is opt-in and uses documented public paths and appl
       paths.push(target.pathname);
       assert.equal(init.headers.get("X-Keenable-Title"), "pi-better-web-search");
       assert.equal(init.headers.has("X-API-Key"), false);
-      return json(target.pathname.includes("/search") ? { results: [] } : { url: page, content: "public page" });
+      assert.equal(init.method, "POST");
+      if (target.pathname.includes("/search")) {
+        assert.deepEqual(JSON.parse(init.body), { query: "query", mode: "pro", max_results: 10 });
+        return json({ results: [] });
+      }
+      return json({ results: [{ url: page, content: "public page" }] });
     });
     const result = await runWebSearch({ query: "query", urls: [page] }, apiContext());
     assert.equal(result.isError, undefined);
@@ -132,26 +132,27 @@ test("Keenable public access is opt-in and uses documented public paths and appl
   });
 });
 
-test("explicit preferences outrank configured APIs, which outrank native current/cache hints", async () => {
-  await withKeys({ PERPLEXITY_API_KEY: fakePerplexity, KEENABLE_API_KEY: fakeKeenable }, () => {
+test("Perplexity locks both phases ahead of ordinary preferences; unavailable pins block fallback", async () => {
+  await withKeys({ PERPLEXITY_API_KEY: fakePerplexity, EXA_API_KEY: "test-exa" }, () => {
     const current = deepseekModel();
     const ctx = createMockCtx({ model: current, availableModels: [current] });
     let resolution = resolveResolutionContext(ctx);
-    assert.deepEqual(providers(getSearchCandidates(resolution)), ["keenable", "perplexity", "deepseek"]);
-    assert.deepEqual(providers(getFetchCandidates(resolution)), ["keenable", "deepseek"]);
+    assert.deepEqual(providers(getSearchCandidates(resolution)), ["perplexity"]);
+    assert.deepEqual(providers(getFetchCandidates(resolution)), ["perplexity"]);
     writeProviderPreferences({ version: 1, search: "deepseek", fetch: "deepseek" });
     resolution = resolveResolutionContext(ctx);
-    assert.deepEqual(providers(getSearchCandidates(resolution)), ["deepseek", "keenable", "perplexity"]);
-    assert.deepEqual(providers(getFetchCandidates(resolution)), ["deepseek", "keenable"]);
+    assert.deepEqual(providers(getSearchCandidates(resolution)), ["perplexity"]);
+    assert.deepEqual(providers(getFetchCandidates(resolution)), ["perplexity"]);
     writeProviderPreferences({ version: 1, fetch: "perplexity", apis: { perplexity: false } });
     resolution = resolveResolutionContext(ctx);
-    assert.deepEqual(providers(getSearchCandidates(resolution)), ["keenable", "deepseek"]);
-    assert.deepEqual(providers(getFetchCandidates(resolution)), ["keenable", "deepseek"]);
+    assert.equal(resolution.lockedProvider, "perplexity");
+    assert.deepEqual(getSearchCandidates(resolution), []);
+    assert.deepEqual(getFetchCandidates(resolution), []);
   });
 });
 
-test("failed APIs fall back to each other and native providers without replacing user preferences", async (t) => {
-  await withKeys({ PERPLEXITY_API_KEY: fakePerplexity, KEENABLE_API_KEY: fakeKeenable }, async () => {
+test("failed Perplexity pins never fall back or replace user preferences", async (t) => {
+  await withKeys({ PERPLEXITY_API_KEY: fakePerplexity, PARALLEL_API_KEY: "test-parallel", EXA_API_KEY: "test-exa" }, async () => {
     writeProviderPreferences({ version: 1, search: "perplexity" });
     const model = deepseekModel();
     const calls = [];
@@ -161,17 +162,17 @@ test("failed APIs fall back to each other and native providers without replacing
     });
     t.mock.method(ADAPTERS.deepseek, "search", async () => { calls.push("native"); return { results: [] }; });
     const result = await runWebSearch({ query: "query" }, createMockCtx({ model, availableModels: [model] }));
-    assert.equal(result.isError, undefined);
-    assert.deepEqual(calls, ["api.perplexity.ai", "api.keenable.ai", "native"]);
-    assert.equal(result.details.attempts.length, 2);
-    assert.equal(readCache().search.provider, "deepseek");
+    assert.equal(result.isError, true);
+    assert.deepEqual(calls, ["api.perplexity.ai"]);
+    assert.equal(result.details.attempts.length, 1);
+    assert.equal(readCache().search, undefined);
     assert.equal(readProviderPreferences().search, "perplexity");
   });
 });
 
 test("explicit native selection is used without issuing unnecessary dedicated API calls", async (t) => {
   await withKeys({ PERPLEXITY_API_KEY: fakePerplexity }, async () => {
-    writeProviderPreferences({ version: 1, search: "deepseek" });
+    writeProviderPreferences({ version: 1, search: "deepseek", apis: { perplexity: false } });
     const model = deepseekModel();
     t.mock.method(globalThis, "fetch", () => assert.fail("selected native provider succeeds first"));
     t.mock.method(ADAPTERS.deepseek, "search", async () => ({ results: [] }));
@@ -180,30 +181,36 @@ test("explicit native selection is used without issuing unnecessary dedicated AP
   });
 });
 
-test("Perplexity search is retained when fetch is unavailable or fails", async (t) => {
+test("Perplexity search is retained when Context reports a target failure", async (t) => {
   await withKeys({ PERPLEXITY_API_KEY: fakePerplexity }, async () => {
-    t.mock.method(globalThis, "fetch", async () => json({ results: [{ title: "preserved" }], id: "id" }));
+    t.mock.method(globalThis, "fetch", async url => String(url).endsWith("/v1/context")
+      ? json({ results: [{ url: page, status: { type: "crawl_failed", status_code: 404 } }] })
+      : json({ results: [{ url: page, title: "preserved", snippet: "source" }], id: "id" }));
     const result = await runWebSearch({ query: "query", urls: [page] }, apiContext());
     assert.equal(result.isError, undefined);
     const output = JSON.parse(result.content[0].text);
     assert.equal(output.search.results[0].title, "preserved");
-    assert.match(output.fetched[0].error, /URL fetch is not available/);
+    assert.match(output.fetched[0].error, /crawl_failed.*404/);
   });
 });
 
 test("Keenable target failures are per-URL; later global failures preserve successful pages", async (t) => {
-  await withKeys({ KEENABLE_API_KEY: fakeKeenable }, async () => {
-    const urls = [page, "https://example.com/blocked", "https://example.com/missing", "https://example.com/outage", "https://example.com/unrequested"];
+  await withKeys({}, async () => {
+    writeProviderPreferences({ version: 1, apis: { keenable: true } });
+    const urls = Array.from({ length: 11 }, (_, i) => `${page}&i=${i}`);
     let calls = 0;
-    t.mock.method(globalThis, "fetch", async () => {
+    t.mock.method(globalThis, "fetch", async (_, init) => {
       calls++;
-      if (calls === 1) return json({ url: page, content: "preserved" });
-      if (calls === 2) return json({ error: "Upstream forbidden", message: "target blocked", code: "target_blocked" }, 403);
-      if (calls === 3) return json({ error: "Not found", message: "page missing" }, 404);
+      if (calls === 1) {
+        const results = JSON.parse(init.body).urls.map(url => ({ status: "ok", url, content: "preserved" }));
+        results[1] = { status: "failed", error: { code: "target_blocked", message: "target blocked" } };
+        results[2] = { status: "failed", error: { code: "page_not_found", message: "page missing" } };
+        return json({ status: "partial", results });
+      }
       return json({ error: "Unavailable", message: "provider outage" }, 503);
     });
     const result = await keenableAdapter.fetch(apiContext(), null, urls);
-    assert.equal(calls, 4);
+    assert.equal(calls, 2);
     assert.equal(result.entries[0].data.content, "preserved");
     assert.match(result.entries[1].error, /target blocked/);
     assert.match(result.entries[2].error, /page missing/);
@@ -325,7 +332,7 @@ test("API identity wins over a same-named model provider without registering a n
     const ctx = createMockCtx({ model: registryModel, availableModels: [registryModel] });
     const first = getSearchCandidates(resolveResolutionContext(ctx))[0];
     assert.equal(first.adapter, perplexityAdapter);
-    assert.equal(first.model.id, "search");
+    assert.equal(first.model.id, "search-fetch");
     assert.deepEqual(ctx.modelRegistry.getAvailable(), [registryModel]);
   });
 });
@@ -364,6 +371,9 @@ test("API configuration picker preserves phase preferences, avoids key entry and
     writeProviderPreferences({ version: 1, search: "deepseek", fetch: "google" });
     const command = pi.commands.get(API_COMMAND_NAME);
     await command.handler("", ctx);
+    assert.deepEqual(dialogs[0].options.map(label => label.split(" ")[0]), [
+      "Octen", "Perplexity", "Parallel", "Keenable", "Exa", "DeepSeek",
+    ]);
     assert.deepEqual(readProviderPreferences(), { version: 1, search: "deepseek", fetch: "google", apis: { perplexity: false } });
     assert.doesNotMatch(JSON.stringify(dialogs), /unit-test-perplexity-secret/);
     // A directory cannot be overwritten as a settings file.

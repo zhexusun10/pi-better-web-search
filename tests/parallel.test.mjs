@@ -19,6 +19,7 @@ import { ADAPTERS, parallelAdapter } from "../lib/providers/index.ts";
 import { HttpError } from "../lib/providers/http.ts";
 import { renderWebSearchCall } from "../lib/render.ts";
 import {
+  buildWebSearchOutputSchema,
   buildWebSearchSchema,
   buildWebSearchToolDescription,
   MAX_PARALLEL_SEARCH_QUERIES,
@@ -52,6 +53,7 @@ const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(d
 const ctx = () => createMockCtx({ availableModels: [] });
 const providers = candidates => candidates.map(candidate => candidate.model.provider);
 const withParallel = fn => withTempCache(() => withEnv({ PARALLEL_API_KEY: key }, fn));
+const outputSchema = buildWebSearchOutputSchema({ allowUrls: true, lockedProvider: "parallel" });
 
 test("Parallel active state switches tool schema and descriptions to Parallel's official definitions", async () => {
   await withParallel(async () => {
@@ -152,7 +154,8 @@ test("Parallel search fixes mode to advanced, sends objective and search_queries
     );
     assert.equal(result.isError, undefined);
     const parsed = JSON.parse(result.content[0].text);
-    assert.deepEqual(result.structuredContent, { ...parsed, searchStatus: "success" });
+    assert.deepEqual(result.structuredContent, { ...parsed, search_status: "success" });
+    assert.equal(Value.Check(outputSchema, result.structuredContent), true);
     assert.match(parsed.current_time, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
     assert.deepEqual(parsed, { current_time: parsed.current_time, search });
     assert.deepEqual(result.details.routes, [{ phase: "search", provider: "parallel", endpoint: "/v1/search" }]);
@@ -224,7 +227,8 @@ test("Parallel extract sends urls and optional objective, matches identities, an
     assert.equal(withObjective.details.fetchFailedCount, 1);
     const output = JSON.parse(withObjective.content[0].text);
     assert.deepEqual(withObjective.structuredContent, output);
-    assert.equal(Object.hasOwn(withObjective.structuredContent, "searchStatus"), false);
+    assert.equal(Object.hasOwn(withObjective.structuredContent, "search_status"), false);
+    assert.equal(Value.Check(outputSchema, withObjective.structuredContent), true);
     assert.equal(output.search, undefined);
     assert.deepEqual(output.fetched[0], { url: page, data: pageData });
     assert.match(output.fetched[1].error, /fetch_error, HTTP 404\): Not found with key \[REDACTED\]/);
@@ -234,6 +238,21 @@ test("Parallel extract sends urls and optional objective, matches identities, an
     const withoutObjective = await runWebSearch({ urls: [page] }, ctx());
     assert.equal(withoutObjective.isError, undefined);
     assert.deepEqual(bodies[1], { urls: [page] });
+  });
+});
+
+test("Parallel malformed results cannot violate the output schema or discard valid pages", async t => {
+  await withParallel(async () => {
+    t.mock.method(globalThis, "fetch", async url => new URL(url).pathname === "/v1/search"
+      ? json({ results: [{ url: page, excerpts: [42] }] })
+      : json({ results: [{ url: page, excerpts: [null] }, { url: other, title: null, full_content: "OK" }] }));
+    const result = await runWebSearch({ objective: "example", search_queries: ["example"], urls: [page, other] }, ctx());
+    const output = result.structuredContent;
+    assert.equal(Value.Check(outputSchema, output), true);
+    assert.equal(output.search_status, "failed");
+    assert.match(output.search.error, /invalid results/);
+    assert.match(output.fetched[0].error, /invalid page data/);
+    assert.equal(output.fetched[1].data.full_content, "OK");
   });
 });
 
@@ -296,11 +315,11 @@ test("Parallel locks priority and disables fallback to all other dedicated and m
       {
         KEENABLE_API_KEY: "test-keenable",
         EXA_API_KEY: "test-exa",
-        PERPLEXITY_API_KEY: "test-perplexity",
+        PERPLEXITY_API_KEY: undefined,
         DEEPSEEK_API_KEY: "test-deepseek",
       },
       async () => {
-        writeProviderPreferences({ version: 1, search: "deepseek", fetch: "exa" });
+        writeProviderPreferences({ version: 1, search: "deepseek", fetch: "parallel" });
         const model = deepseekModel();
         const context = createMockCtx({
           model,
@@ -345,7 +364,7 @@ test("Parallel locks priority and disables fallback to all other dedicated and m
   );
 });
 
-test("/web-search-provider refuses priority changes while Parallel is active and unlocks when Parallel is disabled", async () => {
+test("automatic Parallel offers only exclusive choices until disabled and preserves ordinary preferences", async () => {
   await withParallel(async () => {
     const pi = createMockPi();
     piBetterWebSearch(pi);
@@ -353,10 +372,13 @@ test("/web-search-provider refuses priority changes while Parallel is active and
     const context = createMockCtx({ model, availableModels: [model, openaiResponsesModel()] });
     context.hasUI = true;
     const notifications = [];
-    let selectCalls = 0;
     context.ui.notify = (message, level) => notifications.push({ message, level });
-    context.ui.select = async (_title, options) => {
-      selectCalls += 1;
+    context.ui.select = async (title, options) => {
+      if (title !== "Provider preferences") {
+        assert.equal(options.length, 2);
+        assert.match(options[0], /^Auto/);
+        assert.match(options[1], /Parallel.*no fallback/);
+      }
       return options[0];
     };
     writeProviderPreferences({ version: 1, search: "openai" });
@@ -365,7 +387,6 @@ test("/web-search-provider refuses priority changes while Parallel is active and
     for (const arg of ["", "search", "fetch"]) {
       await providerCommand.handler(arg, context);
     }
-    assert.equal(selectCalls, 0, "provider picker must not open while Parallel is active");
     assert.equal(notifications.length, 3);
     for (const entry of notifications) {
       assert.equal(entry.level, "info");
@@ -451,15 +472,15 @@ test("Parallel shares Retry-After across search and extract and respects cancell
       calls += 1;
       return calls === 1 ? json({ error: { message: "rate limited" } }, 429, { "Retry-After": "60" }) : json({ results: [] });
     });
-    await assert.rejects(() => parallelAdapter.search(ctx(), null, "objective", undefined, undefined, ["query"]), { status: 429 });
-    await assert.rejects(() => parallelAdapter.search(ctx(), null, "objective", undefined, undefined, ["query"]), /Retry-After is active/);
+    await assert.rejects(() => parallelAdapter.search(ctx(), null, "objective", undefined, undefined, { searchQueries: ["query"] }), { status: 429 });
+    await assert.rejects(() => parallelAdapter.search(ctx(), null, "objective", undefined, undefined, { searchQueries: ["query"] }), /Retry-After is active/);
     await assert.rejects(() => parallelAdapter.fetch(ctx(), null, [page], "objective"), /Retry-After is active/);
     assert.equal(calls, 1);
 
     const controller = new AbortController();
     controller.abort(new DOMException("cancelled", "AbortError"));
     await assert.rejects(
-      () => parallelAdapter.search(ctx(), null, "objective", controller.signal, undefined, ["query"]),
+      () => parallelAdapter.search(ctx(), null, "objective", controller.signal, undefined, { searchQueries: ["query"] }),
       { name: "AbortError" },
     );
   });

@@ -12,6 +12,7 @@ const first = "https://example.com/first";
 const second = "https://example.com/second";
 const third = "https://example.com/third";
 const key = "unit-test-runtime-auth-secret";
+const pages = Array.from({ length: 21 }, (_, i) => `https://example.com/${i}`);
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
 
 test("Keenable cannot downgrade to public fetch when its key disappears after successful search", async t => {
@@ -24,7 +25,7 @@ test("Keenable cannot downgrade to public fetch when its key disappears after su
       paths.push(path);
       if (path === "/v1/search") {
         await removeApiKey("keenable");
-        return json({ results: [{ title: "search survives" }] });
+        return json({ results: [{ title: "search survives", url: first }] });
       }
       return json({ url: first, content: "must not fetch anonymously" });
     });
@@ -47,9 +48,9 @@ test("Keenable preserves earlier URLs without anonymous downgrade after a mid-ba
       const target = new URL(url);
       paths.push(target.pathname);
       await removeApiKey("keenable");
-      return json({ url: target.searchParams.get("url"), content: "preserved page" });
+      return json({ results: pages.slice(0, 20).map(url => ({ url, content: "preserved page" })) });
     });
-    const result = await keenableAdapter.fetch(createMockCtx(), null, [first, second, third]);
+    const result = await keenableAdapter.fetch(createMockCtx(), null, pages);
     assert.deepEqual(paths, ["/v1/fetch"]);
     assert.equal(result.entries[0].data.content, "preserved page");
     assert.match(result.providerError, /key|credential|public/i);
@@ -64,9 +65,9 @@ test("Keenable rechecks public consent before subsequent batch requests", async 
       const target = new URL(url);
       paths.push(target.pathname);
       writeProviderPreferences({ version: 1, apis: { keenable: false } });
-      return json({ url: first, content: "preserved public page" });
+      return json({ results: pages.slice(0, 10).map(url => ({ url, content: "preserved public page" })) });
     });
-    const result = await keenableAdapter.fetch(createMockCtx(), null, [first, second]);
+    const result = await keenableAdapter.fetch(createMockCtx(), null, pages.slice(0, 11));
     assert.deepEqual(paths, ["/v1/fetch/public"]);
     assert.equal(result.entries[0].data.content, "preserved public page");
     assert.match(result.providerError, /public|disabled|consent/i);
@@ -95,11 +96,11 @@ test("explicit Keenable public consent remains usable and newly supplied keys us
         assert.equal(init.headers.get("X-API-Key"), key);
         assert.equal(init.headers.has("X-Keenable-Title"), false);
       }
-      return json({ url: paths.length === 1 ? first : second, content: "page" });
+      return json({ results: JSON.parse(init.body).urls.map(url => ({ url, content: "page" })) });
     });
-    const result = await keenableAdapter.fetch(createMockCtx(), null, [first, second]);
+    const result = await keenableAdapter.fetch(createMockCtx(), null, pages);
     assert.deepEqual(paths, ["/v1/fetch/public", "/v1/fetch"]);
-    assert.equal(result.entries.filter(entry => entry.data).length, 2);
+    assert.equal(result.entries.filter(entry => entry.data).length, pages.length);
   }));
 });
 

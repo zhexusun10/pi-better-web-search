@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-labelledby="title desc">
   <title id="title">pi-better-web-search architecture</title>
-  <desc id="desc">One web_search tool accepts query and URLs in normal mode, or a dedicated schema for Parallel or Octen. Ready Parallel takes precedence over Octen; either exclusive mode uses one provider with no fallback. Normal mode honors separate search and fetch preferences, tries configured Keenable, Exa, Perplexity and DeepSeek APIs, and falls back across eligible authenticated native providers. Search and fetch preserve successful source evidence independently, with a 96,000-character output guard. Type checking and automated tests are verified against pi 1.5.2 host dependencies.</desc>
+  <desc id="desc">One web_search tool accepts query and URLs in normal mode, or a dedicated schema if an exclusive API ranks first. The default order is Octen, Perplexity, Parallel, Keenable, Exa and DeepSeek. Exclusive modes use one provider without fallback. Normal mode honors separate search and fetch preferences and falls back across configured APIs and eligible native providers. Search and fetch preserve successful source evidence independently, with a 96,000-character output guard. Type checking and automated tests are verified against pi 1.5.2 host dependencies.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 0 L 10 5 L 0 10 z" fill="#52525b"/>
@@ -39,15 +39,15 @@
   <text class="h" x="76" y="180">Your pi agent</text>
   <text class="t" x="76" y="208">web_search</text>
   <text class="muted" x="76" y="234">query / urls in normal mode</text>
-  <text class="muted" x="76" y="256">Parallel or Octen schema</text>
+  <text class="muted" x="76" y="256">or a dedicated schema</text>
 
   <path class="arrow" d="M 276 212 L 306 212"/>
   <text class="label" x="279" y="200">route</text>
 
   <rect class="box" x="312" y="150" width="250" height="124" rx="16"/>
   <text class="h" x="332" y="180">Candidate router</text>
-  <text class="t" x="332" y="208">Parallel → Octen</text>
-  <text class="muted" x="332" y="234">exclusive · no fallback</text>
+  <text class="t" x="332" y="208">First ready API sets schema</text>
+  <text class="muted" x="332" y="234">Dark cards: exclusive if first</text>
   <text class="muted" x="332" y="256">Else: choice → APIs → native</text>
 
   <path class="arrow" d="M 562 212 L 598 212"/>
@@ -57,27 +57,27 @@
 
   <rect class="dash" x="56" y="310" width="506" height="190" rx="18"/>
   <text class="h" x="76" y="338">Standalone search APIs</text>
-  <text class="note" x="542" y="338" text-anchor="end">no chat model needed</text>
+  <text class="note" x="542" y="338" text-anchor="end">default order →</text>
 
   <rect class="accent" x="68" y="352" width="232" height="42" rx="10"/>
-  <text class="inv-p" x="82" y="369">Parallel</text>
-  <text class="inv-d" x="82" y="385">advanced + Extract · no fallback</text>
+  <text class="inv-p" x="82" y="369">Octen</text>
+  <text class="inv-d" x="82" y="385">Premier dynamic + Extract</text>
 
-  <rect class="accent" x="312" y="352" width="232" height="42" rx="10"/>
-  <text class="inv-p" x="326" y="369">Octen</text>
-  <text class="inv-d" x="326" y="385">Premier dynamic + Extract · no fallback</text>
+  <rect class="box" x="312" y="352" width="232" height="42" rx="10"/>
+  <text class="p" x="326" y="369">Perplexity</text>
+  <text class="d" x="326" y="385">web (1–5 queries) + Context · exclusive</text>
 
-  <rect class="box" x="68" y="402" width="232" height="42" rx="10"/>
-  <text class="p" x="82" y="419">Keenable</text>
-  <text class="d" x="82" y="435">pro search + live fetch</text>
+  <rect class="accent" x="68" y="402" width="232" height="42" rx="10"/>
+  <text class="inv-p" x="82" y="419">Parallel</text>
+  <text class="inv-d" x="82" y="435">advanced + Extract</text>
 
-  <rect class="box" x="312" y="402" width="232" height="42" rx="10"/>
-  <text class="p" x="326" y="419">Exa</text>
-  <text class="d" x="326" y="435">highlights search + full-text contents</text>
+  <rect class="accent" x="312" y="402" width="232" height="42" rx="10"/>
+  <text class="inv-p" x="326" y="419">Keenable</text>
+  <text class="inv-d" x="326" y="435">pro + objective · live batch fetch</text>
 
-  <rect class="box" x="68" y="452" width="232" height="42" rx="10"/>
-  <text class="p" x="82" y="469">Perplexity</text>
-  <text class="d" x="82" y="485">standard web search · search only</text>
+  <rect class="accent" x="68" y="452" width="232" height="42" rx="10"/>
+  <text class="inv-p" x="82" y="469">Exa</text>
+  <text class="inv-d" x="82" y="485">objective + highlights · full text</text>
 
   <rect class="box" x="312" y="452" width="232" height="42" rx="10"/>
   <text class="p" x="326" y="469">DeepSeek</text>

@@ -7,14 +7,15 @@ import { describeRoute } from "./routes.ts";
 export function renderWebSearchCall(args: unknown, theme: Theme): Text {
   const input = args && typeof args === "object" ? args as Record<string, unknown> : {};
   const urlCount = Array.isArray(input.urls) ? input.urls.length : 0;
-  const searchQueries = Array.isArray(input.search_queries)
-    ? input.search_queries.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map(item => item.trim())
+  const queries = Array.isArray(input.query) ? input.query : input.search_queries;
+  const searchQueries = Array.isArray(queries)
+    ? queries.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map(item => item.trim())
     : [];
   const objective = typeof input.objective === "string" ? input.objective.trim() : "";
-  const parallelSearch = searchQueries.length > 0 || (objective.length > 0 && urlCount === 0);
+  const hasSearch = searchQueries.length > 0 || (objective.length > 0 && urlCount === 0);
   const query = typeof input.query === "string"
     ? input.query.trim()
-    : parallelSearch
+    : hasSearch
       ? (objective || searchQueries.join(", "))
       : "";
   const title = query ? (urlCount > 0 ? "Web Search + Fetch" : "Web Search") : urlCount > 0 ? "Web Fetch" : "Web Search / Fetch";

@@ -12,9 +12,9 @@
 
 ## 插件具体在做什么
 
-![架构图：一个 web_search 工具、六个独立 API、Parallel 和 Octen 独占模式，以及普通模式下的原生回退](../assets/architecture.svg)
+![架构图：一个 web_search 工具、六个独立 API、Octen、Perplexity、Parallel、Keenable 和 Exa 独占模式，以及普通模式下的原生回退](../assets/architecture.svg)
 
-Agent 调用 `web_search`：普通模式使用 `query` / `urls`，选中 Parallel 或 Octen 时切换
+Agent 调用 `web_search`：普通模式使用 `query` / `urls`，进入 Octen、Perplexity、Parallel、Keenable 或 Exa 独占模式时切换
 专属 schema，且不回退到其他 provider。搜索和抓取分别保留成功结果；来源证据不改写，
 开发者诊断信息不会混入模型结果。
 
@@ -47,7 +47,7 @@ Agent 调用 `web_search`：普通模式使用 `query` / `urls`，选中 Paralle
 冲着成为你首选的 Web Search 工具而来：
 
 - **搜索专家，而不只是模型厂商的附属搜索。** Parallel advanced Search，以及 **Octen Premier Search**（源码可用，固定 dynamic 模式）、Keenable Pro、Exa highlights、Perplexity 标准 Web Search 和 DeepSeek 原生 Search/Fetch。
-- **独占模式。** 选中 Parallel 或 Octen 时，工具切换到专属 schema，锁定路由且不回退。
+- **独占模式。** Octen、Perplexity、Parallel、Keenable 或 Exa 独占时，工具切换到专属 schema，锁定路由且不回退。
 - **对话模型与搜索引擎解耦。** 专用 API 不需要注册 chat 模型；终端隐藏输入登录，立即可用。
 - **搜索 → 阅读 → 实现。** 用同一个工具找到现成方案，再按需抓取一手来源。
 - **可靠性不是附加功能。** 搜索/抓取独立首选、跨 provider fallback、健康冷却、逐 URL 恢复；
@@ -70,13 +70,14 @@ pi install npm:pi-better-web-search
 /pi-better-web-search login
 ```
 
-选择 **Parallel、Octen、Keenable、Exa、Perplexity 或 DeepSeek**，在隐藏输入框粘贴密钥并按 Enter。
+选择 **Octen、Perplexity、Parallel、Keenable、Exa 或 DeepSeek**，在隐藏输入框粘贴密钥并按 Enter。
 无需环境变量、重启或对话模型配置。
 
 试试：*“先搜索官方迁移指南和现成可用的库，不要直接从零实现。”*
 
-> **Parallel 和 Octen 是独占模式。** 两者都可用时 Parallel 优先。要改用 Octen，
-> 运行 `/web-search-api parallel` 并选择 **Disable**。禁用两个独占 API 后恢复普通 schema 和回退。
+> **默认顺序：** Octen → Perplexity → Parallel → Keenable → Exa → DeepSeek。
+> 如果首个可用 API 有专属 schema，搜索和抓取均由它独占，不回退。
+> 用 `/web-search-provider` 指定 Octen、Perplexity、Parallel、Keenable 或 Exa，可覆盖自动顺序。
 
 也可以从 GitHub 安装最新源码，或使用本地 checkout：
 
@@ -144,8 +145,32 @@ Parallel 搜索必须同时提供 `objective` 和 `search_queries`；URL 提取�
 并可选 `objective`。Parallel 模式下 `query` 会被拒绝，不会回退到其他 provider。
 
 Octen 模式使用 `query` 搜索、`urls` 读取已知页面。随 `urls` 提供可选 `extract_query`
-时只提取相关片段，不发起搜索。两种查询各最多 500 字符，每条 URL 最多 2,048 字符。
+时只提取相关片段，不发起搜索。`query` 最多 1,000 字符，`extract_query` 最多 500 字符，
+每条 URL 最多 2,048 字符。
 请求与返回详见 [Octen 专用 API](search-apis.md#octen-premier-search-and-url-extraction)。
+
+Perplexity 独占模式支持 `query`、`urls` 和 `extract_query`。搜索可传一个字符串或
+1–5 条互补查询的数组，每条最多 8,192 个 UTF-8 字节。单查询最多 10 条结果，
+多查询合并返回最多 20 条。只传 `urls` 获取实时 Markdown，加上 `extract_query`
+（最多 1,024 个字符）则只提取相关段落。只有提供 `query` 才会发起搜索。
+详见 [Perplexity 专用 API](search-apis.md#perplexity-standard-search-and-context-apis)。
+
+Keenable 只使用专属 schema，不参与普通模式回退。普通模式下，在
+`/web-search-provider search` 或 `/web-search-provider fetch` 任选一处指定 Keenable，
+搜索和抓取就会同时切换到 Keenable，失败不回退。选择 **Auto** 解除手动独占。
+
+检索只读取 `query`，所有关键搜索词都要放在这里；排序同时参考 `query` 和 `objective`。
+[官方 Schema](https://docs.keenable.ai/api-reference/openapi.json) 的 `objective`
+为可选字段，但强烈建议每次搜索都填。用两三句自然语言，不加字段标签、不换行，
+说明希望找到的具体事实、查询未包含的背景、应优先或排除的来源、已知信息和待核实之处。
+不要猜测或粘贴对话、个人及机密信息。去掉首尾空白后最多 1,000 个 Unicode 字符。
+单独提供 `urls` 即可实时抓取 Markdown 原文；与搜索一起使用时，`objective` 也不会传给抓取接口。
+详见 [Keenable 专用 API](search-apis.md#keenable-pro-search-and-live-fetch)。
+
+Exa 独占模式下，搜索必须同时提供 `query` 和 `objective`。前者写检索主题，
+后者写优先或排除哪些来源、要提取哪些事实或数据（最多 4,096 个 Unicode 字符）。
+只读全文时单独传 `urls`，每条 URL 最多 2,048 字符。组合调用时，`objective`
+只发给搜索接口。详见 [Exa 专用 API](search-apis.md#exa-search-highlights-and-full-text-fetch)。
 
 以下描述普通 schema：
 
@@ -196,13 +221,22 @@ const result = await tools.web_search({
   query: "Node.js 发布计划",
   urls: ["https://nodejs.org/en/about/previous-releases"],
 });
-if (result.searchStatus === "failed") {
+if (result.search_status === "failed") {
   return { error: result.search?.error, fetched: result.fetched, truncated: result.truncated };
 }
 return result;
 ```
 
-请求包含搜索时，Code Mode 会在 JSON 预览的基础上添加顶层字段 `searchStatus`。
+Pi 会随独占模式切换输入和返回类型。Octen 的搜索摘要是 `search.results[].highlight`，
+定向抓取的摘录是 `fetched[].data.highlights` 数组；Parallel 的搜索结果和抓取页面都使用
+`excerpts` 数组。Keenable 的可选摘要是 `search.results[].snippet`，正文是 `fetched[].data.content`。
+Exa 的搜索摘录是 `search.results[].highlights` 数组，页面正文是 `fetched[].data.text`。
+Perplexity 的正文是 `fetched[].data.markdown`，定向摘录是 `fetched[].data.highlights` 字符串。
+普通模式为 `url`、`title`、`snippet`、页面 `content` 等常用字段
+声明类型，同时保留额外字段。部分原生搜索结果没有顶层 `url`，来源信息位于 `web`、
+`action.sources` 或 `content` 中。
+
+请求包含搜索时，Code Mode 会在 JSON 预览的基础上添加顶层字段 `search_status`（原 `searchStatus`）。
 搜索成功时为 `"success"`，即使结果为空或服务商自带 `search.error` 字段。
 搜索失败但至少有一个 URL 抓取成功时为 `"failed"`。仅抓取时省略此字段。
 各 URL 的抓取错误可查看 `fetched[].error`。
@@ -224,7 +258,7 @@ return result;
 /pi-better-web-search login
 ```
 
-选择 **Parallel、Octen、DeepSeek、Exa、Keenable、Perplexity** 中的一个，在隐藏输入框输入 API key，
+选择 **Octen、Perplexity、Parallel、Keenable、Exa、DeepSeek** 中的一个，在隐藏输入框输入 API key，
 按 Enter 保存并立即启用；按 Esc 取消。无需设置环境变量、重启或先配置对话模型。
 保存的密钥优先于环境变量，原有手动首选不会被修改。
 
@@ -234,17 +268,19 @@ return result;
 命令参数。环境变量方式仍兼容。`/web-search-api` 用于开关接口，
 `/web-search-provider` 用于设置搜索和抓取的首选。Keenable 公共模式仍需单独确认。
 
-- **Parallel**：官方 advanced Search 使用 `objective` + `search_queries`（1–3 条），Extract 使用 `urls` + 可选 `objective`。
 - **Octen**：只用 `/search-premier` + `result_type: "dynamic"`，最多 10 条搜索结果；`/extract` 返回正文或相关片段。
-- **Perplexity**：只使用 `POST /search`，明确发送 `search_type: "web"`，**不用 fast**，
-  不传 `effort`、`preset`、`model` 等参数；不支持 Fetch，不调用 Agent/Orchestrator API。
-- **Keenable**：`mode: "pro"` 搜索，GET + `live=true` 抓取；不用 realtime 快速模式。
+- **Perplexity**：搜索使用 `POST /search`，固定 `search_type: "web"`（pplx，**不用 fast**）。
+  抓取使用同一密钥调用 `POST /v1/context`，每批最多 10 个不同 URL，返回带链接的实时 Markdown。
+  正文在 `fetched[].data.markdown`，重定向后的来源在 `fetched[].data.metadata.source_url`。
+- **Parallel**：官方 advanced Search 使用 `objective` + `search_queries`（1–3 条），Extract 使用 `urls` + 可选 `objective`。
+- **Keenable**：`mode: "pro"` 搜索，最多 10 条；POST 批量实时抓取，有密钥每批最多 20 条 URL，公共模式最多 10 条。
 - **Exa**：默认 auto 搜索，10 条结果与 highlights；通过 `/contents` 提取已知页面全文。
 - **DeepSeek**：原生 Search/Fetch，搜索返回 10 条结果及内容。
-- **优先级**：Parallel 优先，其次 Octen，选中后独占且无回退。普通模式为手动首选 → Keenable → Exa → Perplexity → 独立 DeepSeek → 原生自动路由。
-  Fetch 跳过 Perplexity；手动首选即使此前失败也会首先重试，原生自动路由保留健康冷却和部分结果。
-- 专用 API 不依赖对话模型，也不受 luna/haiku/flash 名称限制。单独配置 Perplexity 时
-  schema 仍只有 `query`；配置 Keenable 或其他 URL-capable provider 后才暴露 `urls`。
+- **默认优先级**：Octen → Perplexity → Parallel → Keenable → Exa → 独立 DeepSeek。
+  首个可用 API 是 Octen、Perplexity、Parallel、Keenable 或 Exa 时自动独占。可用
+  `/web-search-provider` 直接指定这五家中的任意一家，优先于自动选择。独占时搜索和抓取均不回退。
+  手动首选即使此前失败也会首先重试，原生自动路由保留健康冷却和部分结果。
+- 专用 API 不依赖对话模型，也不受 luna/haiku/flash 名称限制。单独配置 Perplexity 时也支持 `query` 和 `urls`。
 
 详见 [专用 API 的协议、配置、隐私和烟测](search-apis.md)。无需安装额外依赖或 MCP。
 
@@ -286,7 +322,7 @@ Provider 识别顺序：
 6. Anthropic Messages（Claude）
 
 独立 API 均支持终端隐藏输入登录，也可从环境变量读取密钥。
-使用 `/web-search-api [parallel|octen|keenable|exa|perplexity|deepseek]` 管理开关。
+使用 `/web-search-api [octen|perplexity|parallel|keenable|exa|deepseek]` 管理开关。
 详见 [独立 API 配置](search-apis.md) 和 [搜索描述说明](search-skills.md)。
 
 各 provider 的请求形状、鉴权细节和 URL 支持见 [Provider 细节](providers.md)。
@@ -305,11 +341,14 @@ provider；也可以直接打开对应选择器：
 ```
 
 列表显示可用的独立 API，以及已认证、具备合格轻量模型且支持对应操作的原生 provider。
-选择 **Auto** 恢复
-自动选择；按 Esc 取消不修改配置。选择不会切换对话模型，也不改变模型可见的工具 schema。
+按 Esc 取消不修改配置。选择不会切换对话模型。
+
+在搜索或抓取菜单中指定 **Octen、Perplexity、Parallel、Keenable 或 Exa**，两个阶段和输入输出 schema
+都会锁定到这一家。即使密钥丢失或 API 被禁用，也不会把请求转发给其他服务。可改选另一家，
+或在任一菜单选择 **Auto** 解除手动锁定。恢复自动选择后，首个可用 API 仍可能自动独占。
 
 手动选择通常是**首选，不是锁定**：优先尝试所选独立 API 或该原生 provider 最新的合格轻量模型，
-再尝试已配置的独立 API、当前 provider、成功缓存和其他候选。**Parallel 和 Octen 是例外**：
+再尝试已配置的独立 API、当前 provider、成功缓存和其他候选。**独占模式是例外**：
 选中后搜索和抓取都锁定到相应 API，不会回退。普通模式下，其他候选仍可在请求失败时接手；
 URL 抓取只重试未成功的 URL；输入校验和取消行为保持不变。
 
@@ -321,7 +360,7 @@ URL 抓取只重试未成功的 URL；输入校验和取消行为保持不变。
 ```
 
 只保存 provider id，不保存凭据。该配置独立于自动成功缓存，fallback 成功或模型指纹
-变化都不会覆盖手动选择。暂时不可用的首选会被跳过，重新满足条件后恢复优先级。
+变化都不会覆盖手动选择。只有普通模式的非独占首选才会在不可用时被跳过。
 
 ## 自动选择与 fallback
 
@@ -332,9 +371,7 @@ URL 抓取只重试未成功的 URL；输入校验和取消行为保持不变。
 可用独立 API 时隐藏工具，不自动升级其他推理模型档位。
 
 上述轻量档位限制只针对模型接口；专用 Search API 不调用推理模型。
-普通模式下，在可用的手动首选之后，先尝试 **Keenable → Exa → Perplexity → 独立 DeepSeek**
-（Fetch 跳过 Perplexity），
-随后自动搜索顺序为：
+普通模式下，在可用的手动首选之后，先尝试 **独立 DeepSeek**，随后自动搜索顺序为：
 
 1. 优先当前对话 provider 下版本最高的合格轻量模型，并考虑 provider/模型失败冷却。
    当前对话模型本身不会排在更新的轻量模型之前。
@@ -447,7 +484,7 @@ rm ~/.pi/agent/better-web-search.json
 ## 原始结果
 
 Provider 内容放在 JSON 外层中返回。独立 API 响应中已知的计费、请求追踪和
-处理耗时字段会裁掉；`server_time` 等时间戳、搜索结果、网页正文和来源证据
+部分处理耗时字段会裁掉；来源日期、搜索结果、网页正文和来源证据
 保留 provider 的原始值。示例：
 
 ```json
@@ -475,7 +512,7 @@ Provider 内容放在 JSON 外层中返回。独立 API 响应中已知的计费
 - 不解析 redirect，不派生 sources。
 - 裁掉独立 API 的已知无关字段：Keenable 的 `mode` 和 `usage`，Perplexity 的
   `id`，以及 Exa 的 `requestId` / `costDollars` / `searchTime` /
-  `warnings` / `resolvedSearchType`。provider 的 `server_time` 时间戳原样保留；
+  `warnings` / `resolvedSearchType`。若 Perplexity 返回处理耗时 `server_time`，则原样保留；
   Exa 的 `notices` 解释结果生成方式，也继续保留。
   这些适配器不递归删除结果或正文中的同名字段。Octen 则仅保留来源证据，去掉请求 ID、计费、
   模式与原始诊断，错误只提供可操作的提示。详见[响应元数据处理](search-apis.md#interfaces)。
@@ -521,7 +558,7 @@ PowerShell 使用 `$env:PI_BETTER_WEB_SEARCH_MAX_CHARS = "100000"`。
 - pi 已配置官方 `deepseek` provider 凭据，可调用原生 Search/Fetch，无需可用对话模型或 `flash` id；或
 - 已配置可用的专用 Search API，无需对话模型。
 
-模型接口的 `urls` 暴露也遵守轻量档位限制；独立 **Parallel、Octen、Keenable、Exa 和
+模型接口的 `urls` 暴露也遵守轻量档位限制；独立 **Octen、Perplexity、Parallel、Keenable、Exa 和
 DeepSeek**，以及通过 pi 认证的 DeepSeek 原生工具，无需 chat 模型即可提供 URL 抓取。
 
 当前模型不支持搜索，且没有兼容的登录/API key 时，工具保持隐藏（从 active
@@ -602,7 +639,7 @@ npm run build
 ```
 
 `npm run build` 会运行检查、测试、包内容验证，并生成
-`dist/pi-better-web-search-1.0.9.tgz`。不会自动发布。
+`dist/pi-better-web-search-2.0.0.tgz`。不会自动发布。
 
 测试是 `.mjs` 文件，直接导入 `.ts` 源码，mock `globalThis.fetch`，使用临时缓存
 目录。详见 [测试](testing.md) 和 [发布](publishing.md)。

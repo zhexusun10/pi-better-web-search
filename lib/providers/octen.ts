@@ -1,5 +1,5 @@
 import { DEDICATED_INFO } from "../dedicated-config.ts";
-import { OCTEN_MAX_QUERY_LENGTH } from "../schema.ts";
+import { OCTEN_MAX_EXTRACT_QUERY_LENGTH, OCTEN_MAX_QUERY_LENGTH } from "../schema.ts";
 import { dedicatedRequest } from "./dedicated-http.ts";
 import { HttpError, isAbortError } from "./http.ts";
 import { QueryLengthError, type ProviderAdapter } from "./types.ts";
@@ -57,11 +57,11 @@ async function requestResults(path: "/search-premier" | "/extract", body: object
   return response.data.results.filter(isRecord);
 }
 
-function validateQuery(query: string): string {
+function validateQuery(query: string, maxLength: number): string {
   const trimmed = query.trim();
   if (!trimmed) throw new Error("A non-empty query is required.");
   const length = Array.from(trimmed).length;
-  if (length > OCTEN_MAX_QUERY_LENGTH) throw new QueryLengthError("octen", length, OCTEN_MAX_QUERY_LENGTH);
+  if (length > maxLength) throw new QueryLengthError("octen", length, maxLength);
   return trimmed;
 }
 
@@ -87,7 +87,7 @@ export const octenAdapter: ProviderAdapter = {
   supportsUrls: true,
   async search(_ctx, _model, query, signal) {
     const results = await requestResults("/search-premier", {
-      query: validateQuery(query),
+      query: validateQuery(query, OCTEN_MAX_QUERY_LENGTH),
       result_type: "dynamic",
       count: 10,
     }, signal);
@@ -100,7 +100,7 @@ export const octenAdapter: ProviderAdapter = {
   async fetch(_ctx, _model, urls, query, signal) {
     const results = await requestResults("/extract", {
       urls,
-      ...(query === undefined ? {} : { query: validateQuery(query) }),
+      ...(query === undefined ? {} : { query: validateQuery(query, OCTEN_MAX_EXTRACT_QUERY_LENGTH) }),
     }, signal);
     // Responses identify the requested URL; don't attach reordered/missing
     // entries to other URLs. Normalization handles e.g. a trailing root slash.

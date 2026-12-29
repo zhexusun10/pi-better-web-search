@@ -1,5 +1,15 @@
 import { createRequestErrorRedactor } from "./providers/http.ts";
 
+export const DEFAULT_ATTEMPT_TIMEOUT_MS = 60_000;
+
+export function timeoutMs(): number {
+  const configured = Number(process.env.PI_BETTER_WEB_SEARCH_TIMEOUT_MS);
+  // Node rejects fractional delays; values above int32 max become 1 ms timers.
+  return Number.isInteger(configured) && configured >= 1 && configured <= 0x7FFF_FFFF
+    ? configured
+    : DEFAULT_ATTEMPT_TIMEOUT_MS;
+}
+
 /** Separate response-header and first-output deadlines for a provider attempt. */
 interface AttemptDeadline {
   headers: () => void;

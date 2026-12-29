@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getCredentialsPath, isValidApiKey, LOGIN_LABELS, LOGIN_PROVIDERS, savedApiKey, saveApiKey, removeApiKey, type LoginProvider } from "./credentials.ts";
-import { configuredDedicatedProviders, DEDICATED_PROVIDERS, lockedDedicatedProvider } from "./dedicated-config.ts";
+import { getCredentialsPath, isValidApiKey, LOGIN_LABELS, savedApiKey, saveApiKey, removeApiKey, type LoginProvider } from "./credentials.ts";
+import { resolveRoutingConfiguration } from "./candidates.ts";
+import { DEDICATED_PROVIDERS } from "./dedicated-config.ts";
 import { readProviderPreferences, writeProviderPreferences } from "./preferences.ts";
 import { clearProviderHealth } from "./health.ts";
 import { promptApiKey } from "./secret-input.ts";
@@ -14,7 +15,8 @@ const COMMAND_HELP = [
   "/web-search-provider search — choose the preferred search provider",
   "/web-search-provider fetch — choose the preferred URL fetch provider",
   `/web-search-api [${DEDICATED_PROVIDERS.join("|")}] — enable/disable standalone APIs`,
-  "Search and fetch preferences are independent. Manual preferences are tried first; automatic fallback remains enabled unless Parallel or Octen locks routing to its dedicated schema. Parallel takes precedence when both are ready.",
+  `Default API order: ${DEDICATED_PROVIDERS.map(provider => LOGIN_LABELS[provider]).join(" → ")}.`,
+  "Selecting Octen, Perplexity, Parallel, Keenable or Exa for either phase locks both phases without fallback, even if the API becomes unavailable. Auto clears the selection and uses the first ready API, which can also lock routing. Otherwise automatic fallback remains enabled.",
   "Enter keys only in the hidden terminal dialog, never in a command argument.",
 ].join("\n");
 
@@ -36,10 +38,10 @@ export function registerLoginCommand(
         return;
       }
       if (action === "status") {
-        ctx.ui.notify(LOGIN_PROVIDERS.map(provider => `${LOGIN_LABELS[provider]}: ${savedApiKey(provider) ? "saved key present" : "no saved key"}`).join("\n"), "info");
+        ctx.ui.notify(DEDICATED_PROVIDERS.map(provider => `${LOGIN_LABELS[provider]}: ${savedApiKey(provider) ? "saved key present" : "no saved key"}`).join("\n"), "info");
         return;
       }
-      const choices = LOGIN_PROVIDERS.map(provider => ({
+      const choices = DEDICATED_PROVIDERS.map(provider => ({
         provider,
         label: `${LOGIN_LABELS[provider]}${savedApiKey(provider) ? " (saved key present)" : ""}`,
       }));
@@ -62,7 +64,8 @@ export function registerLoginCommand(
         }
         clearProviderHealth(provider);
         onChanged?.(ctx);
-        ctx.ui.notify(`${label}: saved key removed and standalone API disabled. Other pi/environment credentials are unchanged.`, "info");
+        const { lockError } = resolveRoutingConfiguration();
+        ctx.ui.notify(`${label}: saved key removed and standalone API disabled. Other pi/environment credentials are unchanged.${lockError ? ` ${lockError}` : ""}`, lockError ? "warning" : "info");
         return;
       }
 
@@ -93,10 +96,10 @@ export function registerLoginCommand(
         ctx.ui.notify(`${label}: key saved, but the API enable setting could not be saved. Fix settings permissions and retry login.`, "warning");
         return;
       }
-      const locked = lockedDedicatedProvider(configuredDedicatedProviders(preferences.apis));
-      const routing = locked
-        ? `Provider priority is locked to ${LOGIN_LABELS[locked]} with its dedicated schema and no fallback.${locked !== provider ? ` Disable it with /web-search-api ${locked} to use other providers.` : ""}`
-        : "Existing provider preferences and fallback are unchanged.";
+      const { lockedProvider: locked, lockError } = resolveRoutingConfiguration();
+      const routing = lockError ?? (locked
+        ? `Provider priority is locked to ${LOGIN_LABELS[locked]} with its dedicated schema and no fallback. Use /web-search-provider to change the selection.`
+        : "Existing provider preferences and fallback are unchanged.");
       ctx.ui.notify(`${label}: API key saved locally (not encrypted) and enabled. It takes precedence over the environment key. ${routing} No validation request was sent.`, "info");
     },
   });

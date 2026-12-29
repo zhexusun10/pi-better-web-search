@@ -25,10 +25,10 @@ export class QueryLengthError extends Error {
 export interface ProviderSearchResult {
   /** Preserve result content and unknown fields, omitting known API bookkeeping. */
   [key: string]: unknown;
-  answer?: string;
+  answer?: string | null;
   results?: unknown;
   citations?: unknown;
-  searchQueries?: string[];
+  searchQueries?: Array<string | { text: string }>;
   groundingMetadata?: unknown;
   urlContextMetadata?: unknown;
 }
@@ -45,6 +45,11 @@ export interface ProviderFetchResult {
   providerError?: string;
 }
 
+export interface ProviderSearchOptions {
+  searchQueries?: string[];
+  objective?: string;
+}
+
 export interface ProviderAdapter {
   family: ProviderFamily;
   label: string;
@@ -58,7 +63,7 @@ export interface ProviderAdapter {
     query: string,
     signal: AbortSignal | undefined,
     onUpdate?: AgentToolUpdateCallback,
-    searchQueries?: string[],
+    options?: ProviderSearchOptions,
   ): Promise<ProviderSearchResult>;
   fetch?(
     ctx: ExtensionContext,

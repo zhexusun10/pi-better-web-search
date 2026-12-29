@@ -7,6 +7,7 @@ import { dedicatedKey } from "../lib/dedicated-config.ts";
 import { dedicatedRequest } from "../lib/providers/dedicated-http.ts";
 import { HttpError } from "../lib/providers/http.ts";
 import { octenAdapter } from "../lib/providers/octen.ts";
+import { perplexityAdapter } from "../lib/providers/perplexity.ts";
 
 const selection = process.argv[2] || "all";
 if (!["all", "perplexity", "keenable", "exa", "parallel", "octen"].includes(selection)) {
@@ -25,9 +26,9 @@ globalThis.fetch = async (...args) => {
 async function probe(provider, operation, url, body) {
   status = undefined;
   try {
-    const data = await dedicatedRequest(provider, url, body ? {
+    const data = await dedicatedRequest(provider, url, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    } : { method: "GET" }, AbortSignal.timeout(30000));
+    }, AbortSignal.timeout(30000));
     const exaFetch = provider === "exa" && operation === "fetch";
     const parallelFetch = provider === "parallel" && operation === "fetch";
     const results = Array.isArray(data.results) ? data.results : [];
@@ -39,12 +40,14 @@ async function probe(provider, operation, url, body) {
     const valid = exaFetch ? results.some(item => typeof item?.text === "string") && failedUrls === 0
       : parallelFetch ? results.some(item => Array.isArray(item?.excerpts)) && failedUrls === 0
       : operation === "search" ? Array.isArray(data.results)
-      : typeof data.url === "string" && typeof data.content === "string";
-    console.log(JSON.stringify({ provider, operation, status, shape: operation === "search" || exaFetch || parallelFetch
-      ? { results: Array.isArray(data.results) ? "array" : typeof data.results, count: results.length,
-          ...(exaFetch ? { textPages: results.filter(item => typeof item?.text === "string").length, failedUrls } : {}),
-          ...(parallelFetch ? { excerptPages: results.filter(item => Array.isArray(item?.excerpts)).length, failedUrls } : {}) }
-      : { url: typeof data.url, content: typeof data.content } }));
+      : results.length === body.urls.length && results.every(item =>
+          !item?.error && typeof item?.url === "string" && typeof item.content === "string");
+    console.log(JSON.stringify({ provider, operation, status, shape: {
+      results: Array.isArray(data.results) ? "array" : typeof data.results, count: results.length,
+      ...(exaFetch ? { textPages: results.filter(item => typeof item?.text === "string").length, failedUrls } : {}),
+      ...(parallelFetch ? { excerptPages: results.filter(item => Array.isArray(item?.excerpts)).length, failedUrls } : {}),
+      ...(provider === "keenable" && operation === "fetch" ? { valid } : {}),
+    } }));
     if (status !== 200 || !valid) process.exitCode = 1;
     return status === 200 && valid;
   } catch (error) {
@@ -55,20 +58,21 @@ async function probe(provider, operation, url, body) {
   }
 }
 
-async function probeOcten() {
+async function probeAdapter(adapter, searchField, fetchField) {
+  const provider = adapter.family;
   for (const operation of ["search", "fetch"]) {
     status = undefined;
     try {
       const signal = AbortSignal.timeout(30000);
       const results = operation === "search"
-        ? (await octenAdapter.search(null, null, "TypeScript official documentation", signal)).results
-        : (await octenAdapter.fetch(null, null, ["https://example.com"], undefined, signal)).entries.map(entry => entry.data);
-      const textField = operation === "search" ? "highlight" : "full_content";
+        ? (await adapter.search(null, null, "TypeScript official documentation", signal)).results
+        : (await adapter.fetch(null, null, ["https://example.com"], undefined, signal)).entries.map(entry => entry.data);
+      const textField = operation === "search" ? searchField : fetchField;
       const withContent = results.filter(item => typeof item?.[textField] === "string").length;
-      console.log(JSON.stringify({ provider: "octen", operation, status, shape: { count: results.length, withContent } }));
+      console.log(JSON.stringify({ provider, operation, status, shape: { count: results.length, withContent } }));
       if (status === 200 && withContent > 0) continue;
     } catch (error) {
-      console.log(JSON.stringify({ provider: "octen", operation, status: error instanceof HttpError ? error.status : status ?? "network-error" }));
+      console.log(JSON.stringify({ provider, operation, status: error instanceof HttpError ? error.status : status ?? "network-error" }));
     }
     process.exitCode = 1;
     return;
@@ -81,7 +85,7 @@ try {
       console.log("SKIP Octen: no saved key or OCTEN_API_KEY. Use /pi-better-web-search login in pi's terminal; never paste a key into chat.");
       if (selection === "octen") process.exitCode = 1;
     } else {
-      await probeOcten();
+      await probeAdapter(octenAdapter, "highlight", "full_content");
     }
   }
   if (selection === "all" || selection === "perplexity") {
@@ -89,7 +93,7 @@ try {
       console.log("SKIP Perplexity: no saved key or PERPLEXITY_API_KEY. Create a key at https://console.perplexity.ai and use /pi-better-web-search login in pi's terminal; never paste it into chat.");
       if (selection === "perplexity") process.exitCode = 1;
     } else {
-      await probe("perplexity", "search", "https://api.perplexity.ai/search", { query: "TypeScript documentation", search_type: "web", max_results: 1 });
+      await probeAdapter(perplexityAdapter, "snippet", "markdown");
     }
   }
   if (selection === "all" || selection === "exa") {
@@ -98,20 +102,20 @@ try {
       if (selection === "exa") process.exitCode = 1;
     } else {
       const ok = await probe("exa", "search", "https://api.exa.ai/search", {
-        query: "TypeScript documentation", numResults: 10, contents: { highlights: true },
+        query: "TypeScript documentation", objective: "Find the official TypeScript handbook, not third-party tutorials.",
+        numResults: 10, contents: { highlights: true },
       });
       if (ok) await probe("exa", "fetch", "https://api.exa.ai/contents", { urls: ["https://example.com"], text: true });
     }
   }
   if (selection === "all" || selection === "keenable") {
     const suffix = dedicatedKey("keenable") ? "" : "/public";
-    const ok = await probe("keenable", "search", `https://api.keenable.ai/v1/search${suffix}`, { query: "TypeScript documentation", mode: "pro", max_results: 3 });
+    const ok = await probe("keenable", "search", `https://api.keenable.ai/v1/search${suffix}`, { query: "TypeScript documentation", objective: "Find the official TypeScript handbook.", mode: "pro", max_results: 3 });
     // On 429/402/etc. stop this provider; do not retry or spend another request.
     if (ok) {
-      const target = new URL(`https://api.keenable.ai/v1/fetch${suffix}`);
-      target.searchParams.set("url", "https://example.com");
-      target.searchParams.set("live", "true");
-      await probe("keenable", "fetch", target);
+      await probe("keenable", "fetch", `https://api.keenable.ai/v1/fetch${suffix}`, {
+        urls: ["https://example.com"], retrieval: { max_age_hours: 0 },
+      });
     }
   }
   if (selection === "all" || selection === "parallel") {

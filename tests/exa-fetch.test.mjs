@@ -7,6 +7,7 @@ import { runWebSearch } from "../lib/search.ts";
 import { createMockCtx, deepseekModel, withEnv, withTempCache } from "./helpers.mjs";
 
 const key = "unit-test-exa-fetch-secret";
+const objective = "Find the official release notes.";
 const page = "https://example.com/page";
 const other = "https://example.com/other";
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers });
@@ -49,13 +50,13 @@ test("Exa combined calls keep search highlights separate from full-text fetch", 
       const path = new URL(url).pathname;
       calls.push(path);
       if (path === "/search") {
-        assert.deepEqual(JSON.parse(init.body), { query: "query", numResults: 10, contents: { highlights: true } });
+        assert.deepEqual(JSON.parse(init.body), { query: "query", objective, numResults: 10, contents: { highlights: true } });
         return json({ ...search, requestId: "search-1" });
       }
       assert.deepEqual(JSON.parse(init.body), { urls: [page], text: true });
       return json({ results: [document], statuses: [{ id: page, status: "success" }] });
     });
-    const result = await runWebSearch({ query: "query", urls: [page] }, ctx());
+    const result = await runWebSearch({ query: "query", objective, urls: [page] }, ctx());
     assert.equal(result.isError, undefined);
     assert.deepEqual(calls, ["/search", "/contents"]);
     const parsed = JSON.parse(result.content[0].text);
@@ -144,28 +145,37 @@ test("Exa contents permits missing statuses but never assigns unrequested result
   });
 });
 
-test("Exa fetch fallback retries only failed URLs and preserves successful raw documents", async (t) => {
+test("exclusive Exa preserves raw pages and target errors without retrying failed URLs elsewhere", async t => {
   await withExa(async () => {
-    writeProviderPreferences({ version: 1, fetch: "exa" });
+    writeProviderPreferences({ version: 1, fetch: "deepseek" });
     const model = deepseekModel();
     const raw = { id: page, url: page, text: "preserved", nested: { unknown: [1] } };
     t.mock.method(globalThis, "fetch", async () => json({ results: [raw], statuses: [
-      { id: page, status: "success" }, { id: other, status: "error", error: { tag: "NOT_FOUND" } },
+      { id: page, status: "success" }, { id: other, status: "error", error: { tag: "NOT_FOUND", httpStatusCode: 404 } },
     ] }));
-    const fallback = t.mock.method(ADAPTERS.deepseek, "fetch", async (_ctx, _model, urls) => {
-      assert.deepEqual(urls, [other]);
-      return { entries: [{ url: other, data: { content: "fallback" } }] };
-    });
+    const fallback = t.mock.method(ADAPTERS.deepseek, "fetch", () => assert.fail("unexpected fallback"));
     const result = await runWebSearch({ urls: [page, other] }, createMockCtx({ model, availableModels: [model] }));
     assert.equal(result.isError, undefined);
-    assert.equal(fallback.mock.callCount(), 1);
-    assert.deepEqual(JSON.parse(result.content[0].text).fetched, [
-      { url: page, data: raw }, { url: other, data: { content: "fallback" } },
-    ]);
-    assert.deepEqual(result.details.routes, [
-      { phase: "fetch", provider: "exa", endpoint: "/contents" },
-      { phase: "fetch", provider: "deepseek", endpoint: "/v1/tools/fetch" },
-    ]);
+    assert.equal(fallback.mock.callCount(), 0);
+    assert.deepEqual(result.structuredContent.fetched[0], { url: page, data: raw });
+    assert.match(result.structuredContent.fetched[1].error, /NOT_FOUND.*HTTP 404/);
+    assert.deepEqual(result.details.routes, [{ phase: "fetch", provider: "exa", endpoint: "/contents" }]);
+  });
+});
+
+test("an oversized URL cannot invalidate the rest of an Exa contents batch", async t => {
+  await withExa(async () => {
+    const long = page.padEnd(2049, "a");
+    const valid = page.padEnd(2048, "b");
+    const mock = t.mock.method(globalThis, "fetch", async (_url, init) => {
+      assert.deepEqual(JSON.parse(init.body), { urls: [valid], text: true });
+      return json({ results: [{ url: valid, text: "ok" }] });
+    });
+    const result = await exaAdapter.fetch(ctx(), null, [long, valid]);
+    assert.match(result.entries[0].error, /2048/);
+    assert.equal(result.entries[1].data.text, "ok");
+    await exaAdapter.fetch(ctx(), null, [long]);
+    assert.equal(mock.mock.callCount(), 1);
   });
 });
 
@@ -174,7 +184,7 @@ test("Exa still fetches requested pages after its search fails", async (t) => {
     t.mock.method(globalThis, "fetch", async url => new URL(url).pathname === "/search"
       ? json({ error: "search unavailable" }, 503)
       : json({ results: [{ url: page, text: "useful page" }], statuses: [{ id: page, status: "success" }] }));
-    const result = await runWebSearch({ query: "query", urls: [page] }, ctx());
+    const result = await runWebSearch({ query: "query", objective, urls: [page] }, ctx());
     assert.equal(result.isError, undefined);
     const output = JSON.parse(result.content[0].text);
     assert.match(output.search.error, /search unavailable/);
@@ -216,7 +226,7 @@ test("Exa contents propagates cancellation and shares Retry-After with search", 
     mock.mock.restore();
     mock = t.mock.method(globalThis, "fetch", async () => json({ error: "rate limited" }, 429, { "Retry-After": "60" }));
     await assert.rejects(() => exaAdapter.fetch(ctx(), null, [page]), { status: 429 });
-    await assert.rejects(() => exaAdapter.search(ctx(), null, "query"), /Retry-After is active/);
+    await assert.rejects(() => exaAdapter.search(ctx(), null, "query", undefined, undefined, { objective }), /Retry-After is active/);
     assert.equal(mock.mock.callCount(), 1);
   });
 });

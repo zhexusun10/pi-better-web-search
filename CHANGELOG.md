@@ -1,5 +1,52 @@
 # Changelog
 
+## 2.0.0 — Typed Pi Code Mode results and five exclusive search providers
+
+### Migration
+
+- **Code Mode:** replace `result.searchStatus` with `result.search_status`.
+  Provider-owned fields are not renamed. URL-only calls omit the status.
+- **Exa:** pass both `query` and `objective` for search. URL-only fetch still
+  takes `urls` without an objective.
+- **Routing:** existing preferences for any of the five exclusive providers now
+  pin both phases. Select Auto in `/web-search-provider` to clear a pin.
+
+### Changes
+
+- Pin Octen, Perplexity, Parallel, Keenable or Exa from either provider picker, overriding
+  automatic priority for both phases and both Code Mode schemas. Disabled,
+  unavailable or conflicting pins block requests until restored or changed.
+  Select Auto to clear a pin.
+- Keep Exa-specific highlights and full text in its own declaration.
+
+- **Exa is exclusive:** when first or selected manually, it uses dedicated
+  input and output schemas. It never participates in shared routing or fallback.
+  Search now requires `query` and `objective` (up to 4,096 characters). Fetch
+  still takes `urls` alone and respects Exa's 2,048-character per-URL limit.
+
+- Perplexity now uses an exclusive schema when first or pinned. Standard web
+  search accepts one query or up to five in one request. Context fetches live
+  Markdown with inline links or focused highlights via `extract_query`. Both
+  phases preserve partial results without sending failures to other providers.
+
+- Order the API menus and default routing as Octen → Perplexity → Parallel →
+  Keenable → Exa → DeepSeek. The first ready API determines the default schema.
+
+- Keenable uses only its dedicated `query` / `objective` / `urls` schema.
+  Selecting it for either phase locks both without fallback. Follow the
+  official guidance to supply a ranking objective on each search.
+- Replace deprecated Keenable GET Fetch with live POST batches (20 URLs with
+  a key, 10 public), preserving redirects, duplicate inputs and per-page errors.
+
+- Accept up to 1,000 characters for Octen Premier `query` while keeping the
+  500-character limit for `extract_query`.
+
+- Declare typed search results and fetched pages for all five exclusive APIs.
+  The query-only declaration no longer advertises URL fetching.
+- Type common page, citation and search fields in normal mode, including nested
+  native sources. Preserve extra metadata and use the existing fallback path for
+  malformed search responses or individual pages.
+
 ## 1.0.9 — Shorter web_search declarations in Pi Code Mode
 
 - Remove repeated parameter guidance from all four input schemas while keeping

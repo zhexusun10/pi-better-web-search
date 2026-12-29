@@ -17,10 +17,10 @@ mode. Keep your conversation model; get source results without an extra synthesi
 
 ## How it works
 
-![Architecture: one web_search tool, six standalone search APIs, exclusive Parallel and Octen modes, and native fallback in normal mode](assets/architecture.svg)
+![Architecture: one web_search tool, six standalone search APIs, exclusive Octen, Perplexity, Parallel, Keenable and Exa modes, and native fallback in normal mode](assets/architecture.svg)
 
 Your agent calls `web_search` with the normal `query` / `urls` schema, or a
-dedicated schema when Parallel or Octen is selected. Those two modes never fall
+dedicated schema in Octen, Perplexity, Parallel, Keenable or Exa mode. Exclusive modes never fall
 back to another provider. In normal mode the router honors per-phase preferences
 and falls back to other eligible providers. Search and fetch keep their successes
 independently, and developer-only bookkeeping stays out of model results.
@@ -61,7 +61,7 @@ Built to be the web-search tool you reach for first:
   **Octen Premier Search is available in source** (fixed to dynamic results),
   alongside Keenable Pro, Exa highlights, Perplexity's standard web Search API,
   and native DeepSeek.
-- **Exclusive modes.** Parallel and Octen each switch the tool schema and lock
+- **Exclusive modes.** Octen, Perplexity, Parallel, Keenable and Exa each switch the tool schema and lock
   routing to the selected API with no fallback.
 - **Your model, your search engine.** Standalone APIs work independently of the
   conversation model. Log in once in a masked terminal dialog and start searching.
@@ -87,16 +87,17 @@ Then start a new pi process, or run `/reload` in an existing session. In pi's te
 /pi-better-web-search login
 ```
 
-Choose **Parallel, Octen, Keenable, Exa, Perplexity, or DeepSeek**, paste your key
+Choose **Octen, Perplexity, Parallel, Keenable, Exa, or DeepSeek**, paste your key
 into the hidden input, and press Enter. The API is available immediately without
 chat-model setup or environment variables.
 
 Try: *“Find the official migration guide and an existing library for this before
 implementing it from scratch.”*
 
-> **Parallel and Octen are exclusive modes.** If both are ready, Parallel wins.
-> To use Octen instead, run `/web-search-api parallel` and choose **Disable**.
-> Disable both exclusive APIs to restore normal schema and fallback.
+> **Default order:** Octen → Perplexity → Parallel → Keenable → Exa → DeepSeek.
+> If the first ready API has a dedicated schema, it handles both phases
+> without fallback. Use `/web-search-provider` to pin Octen, Perplexity, Parallel,
+> Keenable or Exa ahead of the default order.
 
 Install the latest source from GitHub, or use a local checkout:
 
@@ -174,14 +175,40 @@ is active. No other provider fallback is attempted.
 
 Octen uses `query` for search and `urls` for extraction. An optional
 `extract_query` with `urls` extracts only focused excerpts, without starting a
-search. Each query is limited to 500 characters, and each URL to 2,048
-characters. See [Octen requests and responses](docs/search-apis.md#octen-premier-search-and-url-extraction).
+search. The limits are 1,000 characters for `query`, 500 for `extract_query`,
+and 2,048 per URL. See [Octen requests and responses](docs/search-apis.md#octen-premier-search-and-url-extraction).
+
+Perplexity uses standard web search (pplx). Pass one string or an array of
+1–5 complementary queries in `query` (up to 8,192 UTF-8 bytes each). Multiple
+queries share one ranked list of up to 20 results. Pass `urls` alone for live
+Markdown or add `extract_query` (up to 1,024 characters) for matching passages.
+Only `query` starts a search. See [Perplexity requests and responses](docs/search-apis.md#perplexity-standard-search-and-context-apis).
+
+Keenable runs only under its own schema. From normal mode, selecting it for
+either search or fetch switches **both** phases to Keenable, without fallback.
+Choose **Auto** to leave a manual lock. Use `urls` alone for live Markdown.
+
+Include all retrieval terms in `query`. The [official schema](https://docs.keenable.ai/api-reference/openapi.json)
+strongly encourages an `objective` on every search, though it is optional
+(up to 1,000 Unicode characters). In 2–3 sentences on one line, describe the
+evidence sought, context, sources to prefer or exclude, known facts and remaining
+gaps. Never guess or include chat history, personal or confidential information.
+The objective affects ranking only and requires `query`.
+See [Keenable requests and responses](docs/search-apis.md#keenable-pro-search-and-live-fetch).
+
+Exa requires both `query` and `objective` for search. Use `query` for the topic
+and `objective` for source priorities, exclusions and facts to extract (up to
+4,096 Unicode characters). Pass `urls` alone for full text, up to 2,048 characters
+per URL. The objective is never sent to [URL fetch](docs/search-apis.md#exa-search-highlights-and-full-text-fetch).
 
 | Mode | Model-facing fields | Search input | URL extraction | Routing |
 |---|---|---|---|---|
 | Normal | `query`, optional `urls` | A non-empty `query` | `urls` alone or with `query` | Provider fallback enabled |
 | Parallel active | `objective`, `search_queries`, optional `urls` | `objective` + 1–3 `search_queries` | `urls` alone or with optional `objective` | Parallel only; no fallback |
 | Octen active | `query`, `urls`, `extract_query` | A non-empty `query` | `urls` alone or with optional `extract_query` | Octen only; no fallback |
+| Perplexity active | `query`, `urls`, `extract_query` | A string or 1–5 strings | `urls` alone or with optional `extract_query` | Perplexity only; no fallback |
+| Exa active | `query`, `objective`, `urls` | `query` + required `objective` | `urls` alone or alongside search | Exa only; no fallback |
+| Keenable active | `query`, `objective`, `urls` | `query` + optional `objective` | `urls` alone or alongside search | Keenable only; no fallback |
 
 The bullets below describe the normal schema unless otherwise noted.
 
@@ -248,13 +275,26 @@ const result = await tools.web_search({
   query: "Node.js release schedule",
   urls: ["https://nodejs.org/en/about/previous-releases"],
 });
-if (result.searchStatus === "failed") {
+if (result.search_status === "failed") {
   return { error: result.search?.error, fetched: result.fetched, truncated: result.truncated };
 }
 return result;
 ```
 
-Code Mode adds `searchStatus` to the JSON preview whenever a search was
+Pi shows the active provider's return types alongside its inputs. For example,
+Octen returns `search.results[].highlight` and `fetched[].data.highlights`;
+Parallel returns `excerpts` arrays on both search results and fetched pages.
+Keenable returns `search.results[].snippet` when available and live Markdown
+in `fetched[].data.content`. Exa returns `search.results[].highlights` and
+`fetched[].data.text`.
+Perplexity returns `search.results[].snippet` and `fetched[].data.markdown` or
+`fetched[].data.highlights` (a string, not an array).
+Normal mode types common fields such as `url`, `title`, `snippet`, and page
+`content`. Some native results nest sources under `web`,
+`action.sources`, or `content` instead of providing a top-level `url`.
+Additional provider fields are preserved.
+
+Code Mode adds `search_status` (formerly `searchStatus`) to the JSON preview whenever a search was
 requested. It is `"success"` even for zero results or a provider response
 with its own `search.error`. It is `"failed"` when search failed but a URL
 fetch succeeded. Fetch-only calls omit it. Check `fetched[].error` per URL.
@@ -272,8 +312,8 @@ catalog is empty or has no `flash` model. Select it with `/web-search-provider f
 or `/web-search-provider search`. No inference model is invoked and no key is copied.
 Third-party gateways merely hosting DeepSeek models are not treated as the official API.
 
-Run **`/pi-better-web-search login`** in pi's terminal, choose **Parallel, Octen,
-Keenable, Exa, Perplexity, or DeepSeek**, then paste/type the API key into the **hidden input**
+Run **`/pi-better-web-search login`** in pi's terminal, choose **Octen, Perplexity,
+Parallel, Keenable, Exa, or DeepSeek**, then paste/type the API key into the **hidden input**
 and press Enter. The key is saved separately from settings/cache, and the API
 becomes available immediately without restarting pi or configuring a chat model.
 Saved keys override environment keys. Esc cancels without changing anything.
@@ -287,24 +327,24 @@ command arguments. Environment variables remain an optional fallback.
 per-phase preferences. Keenable public access still requires explicit consent.
 No new dependency or MCP server is installed.
 
-Perplexity uses only `POST /search` with **`search_type: "web"` (not fast)**,
-without any effort/preset/model; it does **not** support Fetch. Keenable uses
-`mode: "pro"` search plus live GET Fetch. Exa returns search highlights and
+Perplexity uses `POST /search` with **`search_type: "web"` (pplx, not fast)**.
+Pass `urls` alone for live Markdown via `POST /v1/context`, or include `query`
+for an independent search. Both endpoints use the same key. Keenable uses
+`mode: "pro"` search plus live batch POST Fetch. Exa returns search highlights and
 fetches full page text via `/contents`; DeepSeek uses native Search/Fetch.
 
 | Standalone API | Search configuration | URL fetch |
 |---|---|---|
-| **Parallel** | Advanced (`objective` + 1–3 `search_queries`) | `urls` + optional `objective` |
 | **Octen** | Premier, dynamic, up to 10 results | `/extract` full text or focused excerpts |
-| **Keenable** | Pro, 10 results | Live GET Fetch |
-| **Exa** | Default auto, 10 results + highlights | Full-text `/contents` |
-| **Perplexity** | Standard web, 10 results; no inference model | Not supported |
+| **Perplexity** | Standard web, 10 results (20 for multiple queries) | Markdown or focused highlights via `/v1/context` |
+| **Parallel** | Advanced (`objective` + 1–3 `search_queries`) | `urls` + optional `objective` |
+| **Keenable** | Pro, 10 results, optional ranking objective in exclusive mode | Live POST Fetch: 20 URLs per keyed batch, 10 public |
+| **Exa** | Auto, 10 results + highlights; objective required in exclusive mode | Full-text `/contents` |
 | **DeepSeek** | 10 results + content | Native `/v1/tools/fetch` |
 
-Ready Parallel takes priority; otherwise ready Octen takes priority. A selected
-exclusive API is the only candidate for both phases. In normal mode, priority is
-**manual preference → Keenable → Exa → Perplexity → standalone DeepSeek → automatic
-native routing**. Fetch skips Perplexity. See
+The first ready API in **Octen → Perplexity → Parallel → Keenable → Exa → DeepSeek**
+determines the default schema. Octen, Perplexity, Parallel, Keenable or Exa
+locks both phases when first or explicitly selected. See
 [API setup, protocol and privacy details](docs/search-apis.md).
 
 ## Provider support
@@ -348,7 +388,7 @@ Provider detection follows the authenticated model's provider/API:
 6. Anthropic Messages (Claude)
 
 All standalone APIs support masked terminal login or environment-key fallbacks.
-Use `/web-search-api [parallel|octen|keenable|exa|perplexity|deepseek]` to manage
+Use `/web-search-api [octen|perplexity|parallel|keenable|exa|deepseek]` to manage
 them. See [dedicated API setup](docs/search-apis.md) and [search description
 notes](docs/search-skills.md).
 
@@ -371,11 +411,15 @@ Run `/web-search-provider` to choose a preferred provider separately for
 The picker lists usable standalone APIs and authenticated native providers with
 eligible lightweight models that support the selected operation. Choose **Auto** to restore automatic selection;
 Esc leaves the setting unchanged. Selecting a provider does not change the
-conversation model or the model-facing tool schema.
+conversation model. Selecting **Octen, Perplexity, Parallel, Keenable or Exa** for either
+phase pins both phases and their input/output schemas, overriding automatic
+priority. A disabled API or missing key blocks the call instead of rerouting it.
+Select another exclusive API or choose **Auto** in either picker to clear the pin.
+Auto can still select an exclusive API according to the default order.
 
 A manual choice is normally a **preference, not a lock**: the standalone API or
 newest eligible native model is tried first, even after a previous failure or
-Retry-After. **Parallel and Octen are the exceptions:** the selected exclusive
+Retry-After. **Exclusive modes are the exception:** the selected exclusive
 API locks both phases and disables fallback. In normal mode errors, timeouts,
 and unavailable providers allow the remaining candidates to be tried.
 URL fetching still retries only unresolved URLs. Input validation and
@@ -391,7 +435,8 @@ Choices persist across sessions in `~/.pi/agent/better-web-search-settings.json`
 Only provider ids and API enable/disable toggles are saved, never credentials.
 These settings are separate
 from the automatic success cache: fallback successes and fingerprint changes
-never overwrite them. Unavailable choices are ignored until eligible again.
+never overwrite them. Only ordinary, non-exclusive preferences are skipped
+when unavailable.
 
 ## Automatic selection and fallback
 
@@ -405,10 +450,9 @@ are an API-only exception: they use no inference model and need no `flash` id.
 Without an eligible model, pi-authenticated DeepSeek tools, or a standalone API,
 the tool stays hidden; it never silently upgrades to another inference-model tier.
 
-If Parallel or Octen is selected, it is the sole candidate for both phases.
-Otherwise, after any explicit provider preference, configured **Keenable → Exa → Perplexity →
-standalone DeepSeek** APIs are tried first (Fetch skips Perplexity), followed by
-this automatic ordering:
+An exclusive mode uses one API for both phases. In normal mode, manual
+preferences come first, then **standalone DeepSeek**, then native providers
+in this order:
 
 1. The newest eligible model of the current conversation's provider is tried
    first, subject to provider/model failure cooldowns. The conversation model
@@ -541,8 +585,8 @@ tool call.
 ## Raw provider results
 
 Provider content is returned in a JSON wrapper, with known billing, request
-tracking and processing time fields omitted from standalone API responses.
-Provider timestamps such as `server_time`, search results, page text and source
+tracking and selected processing time fields omitted from standalone API responses.
+Source dates, search results, page text and source
 evidence retain their provider values. A search looks like this:
 
 ```json
@@ -626,7 +670,7 @@ needed.
 - a dedicated search API is configured and usable (no chat model needed).
 
 For model-backed interfaces the same lightweight restriction applies to `urls`;
-standalone **Parallel, Octen, Keenable, Exa, and DeepSeek**, plus pi-authenticated
+standalone **Octen, Perplexity, Parallel, Keenable, Exa, and DeepSeek**, plus pi-authenticated
 DeepSeek native tools, expose it without a chat-model tier.
 
 For an unsupported current model with no compatible login or API key, the tool
@@ -732,7 +776,7 @@ npm run build
 ```
 
 `npm run build` runs the checks and tests, verifies the npm file list, and packs
-`dist/pi-better-web-search-1.0.9.tgz`. Nothing is published automatically.
+`dist/pi-better-web-search-2.0.0.tgz`. Nothing is published automatically.
 
 The test suite uses plain `.mjs` files that import the `.ts` sources directly.
 It mocks `globalThis.fetch`, uses a temporary cache file, and exercises

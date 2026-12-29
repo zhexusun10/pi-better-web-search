@@ -1,6 +1,6 @@
 {
   "name": "pi-better-web-search",
-  "version": "1.0.9",
+  "version": "2.0.0",
   "description": "Give pi agents the web: native Parallel, Octen, Keenable, Exa, Perplexity and DeepSeek search APIs, URL fetch, source evidence, and automatic provider fallback.",
   "type": "module",
   "license": "MIT",
@@ -65,6 +65,7 @@
   },
   "devDependencies": {
     "@earendil-works/pi-ai": "1.5.2",
+    "@earendil-works/pi-codemode": "1.5.2",
     "@earendil-works/pi-coding-agent": "1.5.2",
     "@earendil-works/pi-tui": "1.5.2",
     "@types/node": "22.19.19",

@@ -17,7 +17,7 @@ npm run verify:package
   tarball contains runtime sources, docs, assets, and metadata, while excluding
   tests, scripts, CI files, the local reference checkout, and `DESIGN.md`.
 - `npm run build` runs the checks, tests, package verification, and packs
-  `dist/pi-better-web-search-1.0.9.tgz`.
+  `dist/pi-better-web-search-2.0.0.tgz`.
 
 Tests import the TypeScript sources directly. The suite mocks `globalThis.fetch`
 and uses temporary cache directories. Coverage includes:
@@ -30,13 +30,18 @@ and uses temporary cache directories. Coverage includes:
   gating, immediate API exposure, persisted/env key precedence, safe status and
   logout, independent credential storage, atomic concurrent updates, corrupt
   store/save failure handling and secret-free notifications/settings/cache;
+- pinning each of the five exclusive providers in either picker, including
+  schema switches, failed requests, key loss, conflicting pins and Auto reset;
 - dedicated API protocols, Parallel advanced Search/Extract with its official
   `objective` / `search_queries` / `urls` schema and routing lock, standard
-  Perplexity search (no fast/effort/Agent API), Keenable keyed/public pro search
-  and live GET fetch, Exa 10-result highlights search and full-text `/contents`
+  Perplexity single/multi-query search, UTF-8 limits and Context (Markdown,
+  focused highlights, batching, URL matching, per-page
+  status and partial failure), Keenable keyed/public pro search
+  with an optional ranking objective and live batch POST fetch, exclusive Exa search
+  with a required objective, 10-result highlights and full-text `/contents`
   fetch, per-URL statuses, reordered/redirected results, duplicate URLs, source
   metadata, omission of response-level billing, request tracking and processing
-  time fields, retained provider timestamps such as Perplexity `server_time`,
+  time fields, preservation of optional Perplexity `server_time`,
   Exa notices and nested same-name fields, standalone exposure, explicit/configured/native ordering and fallback;
 - API configuration menus, public-access consent, secret-free persistence,
   credential redaction and Retry-After seconds/HTTP-date behavior;
@@ -108,7 +113,7 @@ request headers. It reads saved login keys first, then environment fallbacks
 and `OCTEN_API_KEY`); with `all`, keyed providers are skipped without a saved or
 environment key. Create keys at https://console.perplexity.ai or
 https://dashboard.exa.ai/api-keys and use `/pi-better-web-search login` in pi's
-terminal. With a key, the Exa probe checks highlights search and full-text
+terminal. With a key, the Exa probe checks search with an objective and highlights and full-text
 fetch. The Octen probe checks Premier + dynamic search and full-page extraction.
 Keenable uses public endpoints if neither key source is present. The script
 sends only a public example query and URL, stops a provider after any failure,

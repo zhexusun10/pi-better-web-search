@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Value } from "typebox/value";
 import { ADAPTERS } from "../lib/providers/index.ts";
+import { WEB_SEARCH_OUTPUT_SCHEMA } from "../lib/schema.ts";
 import { readCache } from "../lib/cache.ts";
 import { renderWebSearchResult } from "../lib/render.ts";
 import { runWebSearch } from "../lib/search.ts";
@@ -24,8 +26,9 @@ function partialOutput(result, searchStatus) {
   assert.equal(result.details.error, undefined);
   assert.deepEqual(result.content.map(part => part.type), ["text"]);
   const preview = JSON.parse(result.content[0].text);
-  assert.equal(Object.hasOwn(preview, "searchStatus"), false);
-  assert.deepEqual(result.structuredContent, { ...preview, searchStatus });
+  assert.equal(Object.hasOwn(preview, "search_status"), false);
+  assert.deepEqual(result.structuredContent, { ...preview, search_status: searchStatus });
+  assert.equal(Value.Check(WEB_SEARCH_OUTPUT_SCHEMA, result.structuredContent), true);
   return result.structuredContent;
 }
 
@@ -47,6 +50,31 @@ test("search data survives all fetch providers failing, including raw unknown fi
     assert.equal(result.details.attempts[0].phase, "fetch");
     assert.equal(readCache().search.model, current.id);
     assert.equal(readCache().fetch, undefined);
+  });
+});
+
+test("normal routing retries malformed search data and only the malformed page", async () => {
+  const first = deepseekModel();
+  const second = googleModel();
+  const other = `${page}/other`;
+  const good = { title: "Example", content: "original", extra: { nested: true } };
+  const retried = [];
+  await withProviders([
+    ["deepseek", "search", async () => ({ results: { malformed: true } })],
+    ["google", "search", async () => ({ results: [{ web: { uri: page } }] })],
+    ["deepseek", "fetch", async () => ({ entries: [{ url: page, data: good }, { url: other, data: { content: 42 } }] })],
+    ["google", "fetch", async (_ctx, _model, urls) => {
+      retried.push(...urls);
+      return { entries: [{ url: other, data: { answer: "retried" } }] };
+    }],
+  ], async () => {
+    const ctx = createMockCtx({ model: first, availableModels: [first, second] });
+    const result = await runWebSearch({ query: "example", urls: [page, other] }, ctx);
+    const output = partialOutput(result, "success");
+    assert.match(result.details.attempts[0].message, /invalid result format/);
+    assert.equal(output.search.results[0].web.uri, page);
+    assert.deepEqual(retried, [other]);
+    assert.deepEqual(output.fetched, [{ url: page, data: good }, { url: other, data: { answer: "retried" } }]);
   });
 });
 

@@ -32,12 +32,12 @@ Pi virtual models (`pi-virtual`) are not directly supported: their routed
 concrete model is not known to this extension. The normal fallback can still
 select another authenticated concrete model.
 
-All routes, including Parallel and Octen, use the same
-[Code Mode output schema](../README.md#pi-code-mode). The active provider
-determines the input fields and the shape of the data inside `search` and
-`fetched[].data`. Dedicated APIs can return their own values for `answer`,
-`error` and `searchQueries`. Check their types before using string or array
-methods in a script. Use the top-level `searchStatus` to determine whether
+[Code Mode](../README.md#pi-code-mode) declares typed `search.results` and
+`fetched[].data` for Octen, Perplexity, Parallel, Keenable and Exa. Normal mode declares common fields
+but allows extra provider metadata. Flat results can include `url`, `title`,
+`snippet`, or `content`. Native results can instead nest sources
+under `web.uri`, `action.sources`, or a `content` array. Check optional and
+nullable fields before using string or array methods in a script. Use the top-level `search_status` to determine whether
 the search succeeded. A provider's own `search.error` can accompany valid results.
 
 ## Dedicated retrieval APIs
@@ -47,25 +47,29 @@ saved terminal-login keys with environment fallbacks, without requiring a
 conversation model. Run `/pi-better-web-search login` to select a provider and
 save a key in a masked local terminal dialog. Standalone DeepSeek uses the
 official native endpoints; existing pi model-provider authentication is unchanged.
-Parallel and Octen are exclusive modes with dedicated schemas and no fallback.
-Perplexity uses only
-`POST /search` with `search_type: "web"` (never fast), no strength/model
-parameters, and no Fetch. Keenable uses pro search and live GET Fetch, with
+Octen, Perplexity, Parallel, Keenable and Exa have dedicated schemas when first in the default order.
+Perplexity uses `POST /search` with `search_type: "web"` (never fast), no
+strength/model parameters, and `POST /v1/context` for URL fetching. Its
+[exclusive schema](search-apis.md#perplexity-standard-search-and-context-apis)
+takes one to five queries and an optional `extract_query` for URL highlights.
+Keenable uses pro search and live batch POST Fetch, with
 optional explicitly enabled public endpoints. Exa searches with `numResults: 10`
 and nested `contents.highlights: true`, and fetches URLs via `POST /contents`
 with top-level `text: true`. Exa HTTP-200 responses are checked for per-URL
-failures; only unresolved URLs proceed to fallback.
+failures. Exa requires a model-written `objective` with `query`. Like Keenable,
+it can be selected manually to lock both phases and never runs as a fallback.
 
-Ready Parallel takes precedence over ready Octen; a selected exclusive mode
-tries only that API. In normal mode, configured **Keenable → Exa → Perplexity →
-standalone DeepSeek** precede automatic model routing; explicit per-phase
-preferences still win and fallback remains enabled. Health cooldowns reorder automatic native routes only, not the explicit or
+The default order is **Octen → Perplexity → Parallel → Keenable → Exa →
+standalone DeepSeek**. If the first ready API has a dedicated schema,
+it handles both phases without fallback. A manual selection of Octen, Perplexity, Parallel,
+Keenable or Exa for either phase overrides this order and locks both phases. Otherwise, explicit per-phase preferences
+win, followed by configured APIs in order and then automatic model routing. Health cooldowns reorder automatic native routes only, not the explicit or
 standalone priorities. Search content
 and each fetched raw document are preserved, with known API bookkeeping omitted
 as described in [response metadata handling](search-apis.md#interfaces). These
 services do not participate in model-tier ranking.
 The [skill comparison](search-skills.md) explains the approved Exa options and
-why no additional model-facing parameter or prompt injection was added.
+why the objective belongs only to its dedicated schema.
 
 ## Model eligibility
 
@@ -84,11 +88,8 @@ Parallel Web Systems provides the standalone `/v1/search` and `/v1/extract`
 endpoints. Search uses `mode: "advanced"` with an `objective` and 1–3
 `search_queries`; Extract accepts `urls` and an optional `objective`.
 
-Because Parallel's official fields do not match this extension's normal
-`query` / `urls` schema, an active Parallel key changes the tool schema to
-`objective` / `search_queries` / `urls` and makes Parallel the only candidate.
-Provider fallback and the provider picker are disabled until
-`/web-search-api parallel` disables it. See the complete request and response
+When Parallel is pinned or ranks first automatically, the tool uses `objective` / `search_queries` / `urls`
+and makes Parallel the only candidate. See the complete request and response
 notes in [Dedicated search APIs](search-apis.md#parallel-official-advanced-search-and-extract).
 
 

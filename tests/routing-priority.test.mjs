@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getFetchCandidates, getSearchCandidates, resolveResolutionContext } from "../lib/candidates.ts";
 import { ADAPTERS } from "../lib/providers/index.ts";
 import { allowExplicitAttempt, dedicatedRequest } from "../lib/providers/dedicated-http.ts";
 import { isProviderCoolingDown, recordProviderFailure } from "../lib/health.ts";
@@ -7,12 +8,45 @@ import { writeProviderPreferences } from "../lib/preferences.ts";
 import { runWebSearch } from "../lib/search.ts";
 import { createMockCtx, deepseekModel, withEnv, withTempCache } from "./helpers.mjs";
 
-const keys = { KEENABLE_API_KEY: "key-k", EXA_API_KEY: "key-e", PERPLEXITY_API_KEY: "key-p", DEEPSEEK_API_KEY: "key-d" };
+const keys = { KEENABLE_API_KEY: undefined, EXA_API_KEY: "key-e", PERPLEXITY_API_KEY: "key-p", DEEPSEEK_API_KEY: "key-d" };
 const page = "https://example.com/page";
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers });
 
-test("all configured APIs precede the current model even after prior failures, including same-provider DeepSeek", async t => {
-  await withTempCache(() => withEnv(keys, async () => {
+test("the first ready API determines the schema and default search and fetch order", async () => {
+  const order = ["octen", "perplexity", "parallel", "keenable", "exa", "deepseek"];
+  const env = Object.fromEntries(order.map(id => [`${id.toUpperCase()}_API_KEY`, "test-key"]));
+  await withTempCache(() => withEnv(env, () => {
+    const ctx = createMockCtx({ model: undefined, availableModels: [] });
+    const apis = {};
+    for (const [index, first] of order.entries()) {
+      writeProviderPreferences({ version: 1, apis });
+      const resolution = resolveResolutionContext(ctx);
+      const exclusive = ["octen", "perplexity", "parallel", "keenable", "exa"].includes(first);
+      assert.equal(resolution.lockedProvider, exclusive ? first : undefined);
+      const expected = exclusive ? [first] : order.slice(index).filter(provider => provider !== "exa" && provider !== "keenable");
+      assert.deepEqual(getSearchCandidates(resolution).map(c => c.family), expected);
+      assert.deepEqual(getFetchCandidates(resolution).map(c => c.family), expected);
+      apis[first] = false;
+    }
+  }));
+});
+
+test("Perplexity does not hand search or fetch to Parallel after a failure", async t => {
+  await withTempCache(() => withEnv({ PERPLEXITY_API_KEY: "key-p", PARALLEL_API_KEY: "test-key" }, async () => {
+    const ctx = createMockCtx({ model: undefined, availableModels: [] });
+    const calls = [];
+    t.mock.method(globalThis, "fetch", async url => {
+      calls.push(String(url));
+      return json({ message: "unavailable" }, 503);
+    });
+    const result = await runWebSearch({ query: "question", urls: [page] }, ctx);
+    assert.equal(result.isError, true);
+    assert.deepEqual(calls, ["https://api.perplexity.ai/search", "https://api.perplexity.ai/v1/context"]);
+  }));
+});
+
+test("standalone DeepSeek precedes native DeepSeek even after prior failures", async t => {
+  await withTempCache(() => withEnv({ DEEPSEEK_API_KEY: keys.DEEPSEEK_API_KEY }, async () => {
     const model = deepseekModel();
     const ctx = createMockCtx({ model, availableModels: [model] });
     const calls = [];
@@ -34,7 +68,7 @@ test("all configured APIs precede the current model even after prior failures, i
       calls.length = 0;
       const result = await runWebSearch({ query: "query", urls: [page] }, ctx);
       assert.equal(result.isError, undefined);
-      assert.deepEqual(calls, ["api.keenable.ai", "api.exa.ai", "api.perplexity.ai", "dedicated deepseek", "native deepseek", "api.keenable.ai", "api.exa.ai", "dedicated deepseek fetch", "native deepseek fetch"]);
+      assert.deepEqual(calls, ["dedicated deepseek", "native deepseek", "dedicated deepseek fetch", "native deepseek fetch"]);
     }
   }));
 });
@@ -99,25 +133,22 @@ test("an in-flight explicit probe cannot clear or shorten a concurrent Retry-Aft
 });
 
 test("explicit standalone preference retries first despite health cooldown and Retry-After in both phases", async t => {
-  await withTempCache(() => withEnv(keys, async () => {
-    writeProviderPreferences({ version: 1, search: "perplexity", fetch: "exa" });
+  await withTempCache(() => withEnv({ ...keys, PARALLEL_API_KEY: "key-parallel" }, async () => {
+    writeProviderPreferences({ version: 1, search: "perplexity", fetch: "perplexity" });
     const calls = [];
     const counts = new Map();
     t.mock.method(globalThis, "fetch", async url => {
-      const host = new URL(url).hostname;
-      calls.push(host);
-      counts.set(host, (counts.get(host) ?? 0) + 1);
-      if (host === "api.perplexity.ai" || host === "api.exa.ai") {
-        if (counts.get(host) === 1) return json({ message: "limited" }, 429, { "Retry-After": "3600" });
-        return json(host === "api.exa.ai" ? { results: [{ id: page, url: page, text: "ok" }] } : { results: [] });
-      }
-      return json({ results: [], url: page, content: "ok" });
+      const path = new URL(url).pathname;
+      calls.push(path);
+      counts.set(path, (counts.get(path) ?? 0) + 1);
+      if (counts.get(path) === 1) return json({ message: "limited" }, 429, { "Retry-After": "3600" });
+      return json({ results: path === "/search" ? [] : [{ url: page, status: { type: "ok" }, markdown: "ok" }] });
     });
     const ctx = createMockCtx({ model: undefined, availableModels: [] });
     await runWebSearch({ query: "query", urls: [page] }, ctx);
     calls.length = 0;
     const result = await runWebSearch({ query: "query", urls: [page] }, ctx);
     assert.equal(result.isError, undefined);
-    assert.deepEqual(calls, ["api.perplexity.ai", "api.exa.ai"]);
+    assert.deepEqual(calls, ["/search", "/v1/context"]);
   }));
 });
