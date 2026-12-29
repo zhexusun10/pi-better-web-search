@@ -167,6 +167,8 @@ test("Pi renders provider-specific declarations with snake_case status and typed
       assert.match(sample, /objective\?: string;/);
       assert.doesNotMatch(sample, /snippet\?:|citations\?:/);
     } else if (lockedProvider === "keenable") {
+      assert.match(sample, /stale\?: boolean;/);
+      assert.equal(Value.Check(outputSchema, { fetched: [{ url: page, data: { url: page, stale: "false" } }] }), false);
       assert.match(sample, /snippet\?: string;/);
       assert.match(sample, /content\?: string;/);
       assert.match(sample, /objective\?: string;/);

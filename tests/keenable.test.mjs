@@ -17,11 +17,12 @@ const withKey = fn => withTempCache(() => withEnv({ KEENABLE_API_KEY: key, EXA_A
 
 test("Keenable objective is optional, search-only, and limited by Unicode code points", () => {
   const schema = buildWebSearchSchema(options);
+  assert.match(schema.properties.query.description, /ideal page.*not just keywords/i);
   const guidance = schema.properties.objective.description;
-  assert.match(guidance, /always fill this in/i);
-  assert.match(guidance, /2-3 natural sentences/);
+  assert.match(guidance, /always provide with query/i);
+  assert.match(guidance, /2-3 sentences.*context.*remaining gaps/i);
   assert.match(guidance, /never guess/i);
-  assert.match(guidance, /retrieval uses only query/);
+  assert.match(guidance, /ranking only/i);
   const objective = "🌐".repeat(1000);
   assert.equal(Value.Check(schema, { query: "q", objective }), true);
   assert.equal(Value.Check(schema, { query: "q", objective: objective + "x" }), false);
@@ -59,7 +60,7 @@ test("exclusive Keenable never retries on other providers and rejects stale sche
 test("Keenable POST preserves redirects, duplicates and page errors without leaking a rotated key", async t => {
   await withKey(async () => {
     const requested = [urls[1], urls[0], urls[1], urls[2]];
-    const redirected = { url: "https://example.org/final", status: "ok", content: "markdown", total_chars: 8 };
+    const redirected = { url: "https://example.org/final", status: "ok", content: "markdown", total_chars: 8, stale: true };
     const calls = [];
     t.mock.method(globalThis, "fetch", async (_, init) => {
       calls.push(JSON.parse(init.body));
@@ -92,11 +93,12 @@ test("Keenable public target failures do not back off the next batch or a later 
       const body = JSON.parse(init.body);
       calls.push([new URL(url).pathname, body.urls]);
       if (calls.length === 1) return json({ code: "target_rate_limited" }, 429, { "Retry-After": "60" });
-      return json({ results: (body.urls ?? []).map(url => ({ url, status: "ok", content: "page" })) });
+      return json({ results: (body.urls ?? []).map(url => ({ url, status: "ok", content: "page", stale: false })) });
     });
     const result = await runWebSearch({ urls }, createMockCtx());
     assert.deepEqual(result.details.attempts, []);
     assert.equal(result.details.fetchedCount, 10);
+    assert.equal(result.structuredContent.fetched[10].data.stale, false);
     assert.match(result.structuredContent.fetched[0].error, /target_rate_limited/);
     assert.equal((await runWebSearch({ query: "q" }, createMockCtx())).isError, undefined);
     assert.deepEqual(calls, [

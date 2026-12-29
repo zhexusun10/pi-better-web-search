@@ -197,6 +197,7 @@ also switches the entire tool to this schema. Select **Auto** to leave a manual 
 Supply a query, URLs, or both. Only a search can take an objective.
 The official [OpenAPI SearchRequest](https://docs.keenable.ai/api-reference/openapi.json)
 requires only `query`, but strongly encourages an `objective` on every search.
+Describe the ideal page in natural language, including all key terms.
 Retrieval reads only `query`; ranking uses both fields. In 2–3 natural sentences
 without labels or line breaks, describe the evidence needed, relevant context,
 sources to prefer or exclude, what is already established and what remains to
@@ -223,6 +224,8 @@ The adapter maps `results[i]` back to the requested URL, restores duplicates
 and preserves the final URL after redirects in `fetched[].data.url`. Search
 `mode`, search `usage` and per-page `usage` are omitted; source fields,
 including `snippet`, page `content`, `truncated` and `total_chars`, are preserved.
+In Code Mode, `fetched[].data.stale === true` means a live read failed and
+Keenable returned an older indexed copy. Verify time-sensitive facts elsewhere.
 Keyed requests use `X-API-Key: <KEENABLE_API_KEY>`.
 
 Without a key, explicit public access uses `/v1/search/public` and

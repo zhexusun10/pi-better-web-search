@@ -133,6 +133,9 @@ export const KEENABLE_SEARCH_SCHEMA = Type.Object({
 export const KEENABLE_PAGE_SCHEMA = Type.Object({
   ...keenableSource,
   content: Type.Optional(Type.String()),
+  stale: Type.Optional(Type.Boolean({
+    description: "True if a live read failed and an older indexed copy was returned.",
+  })),
   author: Type.Optional(Type.String()),
   truncated: Type.Optional(Type.Boolean()),
   total_chars: Type.Optional(Type.Integer()),
@@ -248,7 +251,7 @@ export const PARALLEL_URLS_DESCRIPTION =
 
 // SearchRequest.objective: https://docs.keenable.ai/api-reference/openapi.json
 const KEENABLE_OBJECTIVE_DESCRIPTION =
-  "Always fill this in with query. In 2-3 natural sentences, describe the evidence needed and preferred sources. Never guess or share private data. Ranking only; retrieval uses only query.";
+  "Always provide with query. In 2-3 sentences, describe the task context, evidence needed, preferred sources and remaining gaps. Never guess or share private data. For ranking only.";
 
 const QUERY_DESCRIPTION =
   "Prefer natural language with relevant time scope and source preferences.";
@@ -343,7 +346,7 @@ export function buildWebSearchSchema({ allowUrls, lockedProvider }: WebSearchSch
   if (lockedProvider === "keenable") {
     return Type.Object({
       query: Type.Optional(Type.String({
-        minLength: 1, description: "Include all essential search terms in plain language.",
+        minLength: 1, description: "Describe the ideal page in natural language, not just keywords. Include all essential search terms.",
       })),
       objective: Type.Optional(Type.String({
         minLength: 1, maxLength: KEENABLE_MAX_OBJECTIVE_LENGTH,

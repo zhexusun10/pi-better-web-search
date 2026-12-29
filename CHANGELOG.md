@@ -33,10 +33,13 @@
   Keenable → Exa → DeepSeek. The first ready API determines the default schema.
 
 - Keenable uses only its dedicated `query` / `objective` / `urls` schema.
-  Selecting it for either phase locks both without fallback. Follow the
-  official guidance to supply a ranking objective on each search.
+  Selecting it for either phase locks both without fallback. The tool now
+  guides agents to describe the ideal page in `query` and give context,
+  evidence needs and source preferences in the optional ranking `objective`.
 - Replace deprecated Keenable GET Fetch with live POST batches (20 URLs with
   a key, 10 public), preserving redirects, duplicate inputs and per-page errors.
+  Code Mode exposes `fetched[].data.stale`: `true` means a live read failed
+  and Keenable returned an older indexed copy.
 
 - Accept up to 1,000 characters for Octen Premier `query` while keeping the
   500-character limit for `extract_query`.
